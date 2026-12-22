@@ -1,206 +1,77 @@
-# 🎵 MusicalTerm
+# MusicalTerm
 
-**MusicalTerm** is a high-fidelity terminal music player built for people who live inside the command line.
+A music player that lives in your terminal. Search YouTube or paste a link, and it plays with album art, synced lyrics and a queue, without opening a browser.
 
-It combines the power of **yt-dlp** and **mpv** with a beautiful **curses-based interface**, letting you stream music, browse queues, and display album art — all without leaving your terminal.
+![MusicalTerm playing a song in the terminal, with album art](image.png)
 
-![Python](https://img.shields.io/badge/Python-3.8+-blue.svg)
-![License](https://img.shields.io/badge/License-MIT-green.svg)
-![UI](https://img.shields.io/badge/UI-Curses-orange.svg)
+## What it does
 
----
+- **Plays** YouTube and YouTube Music songs, playlists and searches, as well as files on your computer.
+- **Draws album art** in the terminal with coloured half-block characters.
+- **Shows lyrics** in time with the music when they're available.
+- **Shuffles properly:** every track plays once before any repeats.
+- **Keeps a queue** you can filter, with favourites.
+- **Changes theme** while the music plays.
+- **Works with your desktop's media keys** through MPRIS.
 
-# ✨ Features
+## Install
 
-### 🎧 YouTube Streaming
+You need Linux, Python 3.8 or newer, [mpv](https://mpv.io) and a terminal that supports 24-bit colour, at least 82×24 characters.
 
-Play single videos, entire playlists, or plain text searches from **YouTube** and **YouTube Music**.
-
-### 🖼 HD Album Art in Terminal
-
-Album art is rendered directly in the terminal using a **Unicode half-block rendering technique** for improved color depth.
-
-### 🎨 Aesthetic UI
-
-A custom **Dark Obsidian** theme featuring warm amber, deep rose, and soft lavender accents.
-
-### 🔀 True Shuffle
-
-A smart shuffle system that **drains a pool of unplayed tracks**, ensuring every track plays once before repeating.
-
-### 🪟 Dual View Interface
-
-Toggle seamlessly between:
-
-* **Now Playing Dashboard**
-* **Queue Browser**
-
-### 🔎 Built-in Search
-
-Paste a URL or type a search query at startup. Search results load directly into the queue.
-
-### ⭐ Favorites and Queue Filters
-
-Mark tracks as favorites, filter the queue by title/channel, and switch between all tracks and favorites.
-
-### 🎭 Theme Cycling
-
-Switch between multiple terminal palettes while the player is running.
-
-### 🎛 Precision Controls
-
-Real-time controls for:
-
-* Volume
-* Seeking
-* Pause / Resume
-* Shuffle
-* Loop
-
-### ⚡ Stable Playback
-
-Uses **mpv via IPC (Inter-Process Communication)** for stable and low-latency streaming.
-
----
-
-# 🖥 Preview
-
-![Demo](image.png)
-
----
-
-# 🛠 Installation
-
-## Prerequisites
-
-Make sure the following are installed:
-
-* **Python 3.8+**
-* **mpv**
-* **yt-dlp**
-
-Your terminal should support **TrueColor (24-bit)** or at least **256 colors**.
-
-Recommended terminal size:
-
-```
-82 x 24
+```bash
+sudo dnf install mpv     # Fedora
+sudo apt install mpv     # Debian and Ubuntu
+sudo pacman -S mpv       # Arch
 ```
 
----
+Then:
 
-## Clone the Repository
-
-```
-git clone https://github.com/anasarfeen123/MusicalTerm.git
+```bash
+git clone https://github.com/Anasarfeen123/MusicalTerm.git
 cd MusicalTerm
-```
-
----
-
-## Install Dependencies
-
-```
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-```
-
----
-
-# 🚀 Usage
-
-Launch the player with:
-
-```
 python main.py
 ```
 
-1. Paste a **YouTube / YouTube Music URL** or type a search query
-2. MusicalTerm will load the tracks
-3. Use keyboard shortcuts to control playback
+Paste a link or type a search, and it starts playing.
 
----
+If `dbus-python` or `PyGObject` won't install, add your distribution's D-Bus and GLib development packages, then try again.
 
-# 🎮 Keyboard Shortcuts
+## Controls
 
-| Key       | Action                        |
-| --------- | ----------------------------- |
-| **TAB**   | Toggle Player / Queue views   |
-| **Space/P** | Play / pause playback       |
-| **R**     | Resume playback               |
-| **N**     | Next track                    |
-| **B**     | Previous track                |
-| **S**     | Toggle shuffle                |
-| **L**     | Toggle loop                   |
-| **M**     | Mute / Unmute                 |
-| **F**     | Favorite / unfavorite track   |
-| **A**     | Show all / favorites in queue |
-| **/**     | Filter queue                  |
-| **T**     | Cycle theme                   |
-| **?**     | Show help overlay             |
-| **↑ / ↓** | Volume up / down              |
-| **← / →** | Seek backward / forward (10s) |
-| **Q**     | Quit MusicalTerm              |
+| Key | Action |
+|---|---|
+| <kbd>Space</kbd> or <kbd>P</kbd> | Play or pause |
+| <kbd>N</kbd> / <kbd>B</kbd> | Next / previous track |
+| <kbd>←</kbd> / <kbd>→</kbd> | Back / forward 10 seconds |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Volume |
+| <kbd>M</kbd> | Mute |
+| <kbd>S</kbd> / <kbd>L</kbd> | Shuffle / repeat |
+| <kbd>V</kbd> | Switch between album art, dancer and lyrics |
+| <kbd>Tab</kbd> | Switch between the player and the queue |
+| <kbd>/</kbd> | Filter the queue |
+| <kbd>F</kbd> | Add or remove a favourite |
+| <kbd>A</kbd> | Show all tracks or only favourites |
+| <kbd>T</kbd> | Change theme |
+| <kbd>E</kbd> | Show or hide the equaliser bars |
+| <kbd>Z</kbd> | Party mode |
+| <kbd>?</kbd> | Help |
+| <kbd>Q</kbd> | Quit |
 
----
+## How it works
 
-# 📂 Project Structure
+`yt-dlp` finds the audio stream, `mpv` plays it in the background, and the Python interface controls `mpv` through a local socket.
 
-```
-MusicalTerm
-│
-├── main.py        # Application entry point
-├── ui.py          # Curses UI engine and layout
-├── player.py      # mpv process and IPC communication
-├── core.py        # Metadata extraction and stream resolution
-├── artmusic.py    # Image → terminal rendering utility
-└── requirements.txt
-```
+| File | What it does |
+|---|---|
+| `main.py` | Starts the player |
+| `ui.py` | The interface, controls and themes |
+| `player.py` | Runs and controls `mpv` |
+| `core.py` | Finds tracks, artwork and lyrics |
+| `artmusic.py` | Turns images into terminal characters |
 
----
+## If something stops playing
 
-# 🧠 How It Works
-
-MusicalTerm combines several tools:
-
-* **yt-dlp** → extracts audio streams and metadata
-* **mpv** → handles playback and audio decoding
-* **Python curses** → renders the terminal UI
-* **IPC sockets** → allows real-time control of mpv
-
-This architecture allows responsive controls while streaming audio efficiently.
-
----
-
-# 📌 Roadmap
-
-Planned improvements:
-
-* YouTube search inside the terminal
-* Cached playback
-* Lyrics support
-* Playlist saving
-* Background playback mode
-
----
-
-# 🤝 Contributing
-
-Contributions are welcome!
-
-If you'd like to improve MusicalTerm:
-
-1. Fork the repository
-2. Create a feature branch
-3. Submit a pull request
-
----
-
-# 📜 License
-
-This project is licensed under the **MIT License**.
-
----
-
-# ⭐ Support
-
-If you like this project, consider **starring the repository** on GitHub!
+YouTube changes often, and an old `yt-dlp` is the usual cause. Update it with `pip install -U yt-dlp`.
