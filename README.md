@@ -1,77 +1,94 @@
 # MusicalTerm
 
-A music player that lives in your terminal. Search YouTube or paste a link, and it plays with album art, synced lyrics and a queue, without opening a browser.
+A music player that lives in your terminal. Search for a song, paste a link or open a folder, and it plays with the album cover, lyrics in time with the music, and a dancer who follows the beat.
 
-![MusicalTerm playing a song in the terminal, with album art](image.png)
+**[Try the demo in your browser](https://anasarfeen123.github.io/MusicalTerm/)**
 
-## What it does
-
-- **Plays** YouTube and YouTube Music songs, playlists and searches, as well as files on your computer.
-- **Draws album art** in the terminal with coloured half-block characters.
-- **Shows lyrics** in time with the music when they're available.
-- **Shuffles properly:** every track plays once before any repeats.
-- **Keeps a queue** you can filter, with favourites.
-- **Changes theme** while the music plays.
-- **Works with your desktop's media keys** through MPRIS.
+![MusicalTerm playing a song in Kitty, with the album cover on the left and the player on the right](docs/screenshot.png)
 
 ## Install
 
-You need Linux, Python 3.8 or newer, [mpv](https://mpv.io) and a terminal that supports 24-bit colour, at least 82×24 characters.
+You need Linux or macOS (on Windows, use WSL), Python 3.10 or newer, and [mpv](https://mpv.io), which plays the sound:
 
-```bash
-sudo dnf install mpv     # Fedora
-sudo apt install mpv     # Debian and Ubuntu
-sudo pacman -S mpv       # Arch
+| System | Command |
+|---|---|
+| Fedora | `sudo dnf install mpv` |
+| Ubuntu, Debian | `sudo apt install mpv python3-venv` |
+| Arch | `sudo pacman -S mpv` |
+| macOS | `brew install mpv` |
+
+Then install MusicalTerm. The [script](install.sh) puts it in its own folder in your home directory and needs no sudo:
+
+```sh
+curl -fsSL https://anasarfeen123.github.io/MusicalTerm/install.sh | sh
 ```
 
-Then:
+Or, with pipx:
 
-```bash
-git clone https://github.com/Anasarfeen123/MusicalTerm.git
-cd MusicalTerm
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python main.py
+```sh
+pipx install git+https://github.com/Anasarfeen123/MusicalTerm
 ```
 
-Paste a link or type a search, and it starts playing.
+To remove it, use `pipx uninstall musicalterm`, or for the script:
 
-If `dbus-python` or `PyGObject` won't install, add your distribution's D-Bus and GLib development packages, then try again.
+```sh
+curl -fsSL https://anasarfeen123.github.io/MusicalTerm/install.sh | sh -s -- --uninstall
+```
 
-## Controls
+## Use
 
-| Key | Action |
+```sh
+musicalterm                       # opens the search box
+musicalterm "scott joplin"        # searches
+musicalterm https://youtu.be/…    # plays a song or a playlist
+musicalterm ~/Music               # plays a folder
+musicalterm --check               # checks that everything it needs is there
+musicalterm --update              # updates yt-dlp, if songs stop loading
+```
+
+| Key | | Key | |
+|---|---|---|---|
+| `Space` | play or pause | `V` | album, dancer or lyrics |
+| `N` `B` | next, previous | `T` | change theme |
+| `←` `→` | back or forward 10 seconds | `I` | real picture or blocks |
+| `↑` `↓` | volume, or move in the queue | `E` | equaliser |
+| `O` | open a song or search | `Z` | party mode |
+| `Tab` | player or queue | `M` | mute |
+| `/` | filter the queue | `?` | all the keys |
+| `F` `A` | favourite, show only favourites | `Q` | quit |
+| `S` `L` | shuffle, repeat | | |
+
+You can also click and scroll, and on Linux the keyboard's media keys work.
+
+- **Covers.** Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the real picture. Other terminals get it in coloured blocks.
+- **Themes.** Ember, neon, rose, mono, matrix, and one that takes its colours from the cover.
+- **Lyrics.** From [LRCLIB](https://lrclib.net), which is sent the song's title and artist. For your own files, put a `.lrc` file with the same name beside the song.
+- **Equaliser.** It shows the loudness mpv measures in six bands of the music, not a random animation.
+- **What it remembers.** Volume, theme, queue, favourites and recent searches, in `~/.local/state/musicalterm/state.json`.
+
+## Before you use it with YouTube
+
+Online songs come from YouTube through [yt-dlp](https://github.com/yt-dlp/yt-dlp). This isn't an official way to use YouTube and may go against its terms, so whether to use it is your call. YouTube also changes often, so songs can stop loading until yt-dlp catches up; `musicalterm --update` usually fixes that. MusicalTerm plays songs and doesn't save them.
+
+## Work on it
+
+```sh
+git clone https://github.com/Anasarfeen123/MusicalTerm && cd MusicalTerm
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/python -m pytest
+```
+
+| File in `src/musicalterm` | What it does |
 |---|---|
-| <kbd>Space</kbd> or <kbd>P</kbd> | Play or pause |
-| <kbd>N</kbd> / <kbd>B</kbd> | Next / previous track |
-| <kbd>←</kbd> / <kbd>→</kbd> | Back / forward 10 seconds |
-| <kbd>↑</kbd> / <kbd>↓</kbd> | Volume |
-| <kbd>M</kbd> | Mute |
-| <kbd>S</kbd> / <kbd>L</kbd> | Shuffle / repeat |
-| <kbd>V</kbd> | Switch between album art, dancer and lyrics |
-| <kbd>Tab</kbd> | Switch between the player and the queue |
-| <kbd>/</kbd> | Filter the queue |
-| <kbd>F</kbd> | Add or remove a favourite |
-| <kbd>A</kbd> | Show all tracks or only favourites |
-| <kbd>T</kbd> | Change theme |
-| <kbd>E</kbd> | Show or hide the equaliser bars |
-| <kbd>Z</kbd> | Party mode |
-| <kbd>?</kbd> | Help |
-| <kbd>Q</kbd> | Quit |
+| `app.py` | the queue, playback, keys and background work |
+| `view.py`, `themes.py`, `art.py` | how it looks |
+| `screen.py`, `pictures.py` | drawing in the terminal, and reading keys |
+| `mpv.py` | plays and measures the sound |
+| `sources.py`, `lyrics.py` | finds songs, covers and lyrics |
+| `mpris.py`, `store.py` | media keys, and what it remembers |
 
-## How it works
+The website is in `site`. Its demo is recorded from the app's own drawing code by `tools/record_demo.py` each time the site is published.
 
-`yt-dlp` finds the audio stream, `mpv` plays it in the background, and the Python interface controls `mpv` through a local socket.
+## Licence
 
-| File | What it does |
-|---|---|
-| `main.py` | Starts the player |
-| `ui.py` | The interface, controls and themes |
-| `player.py` | Runs and controls `mpv` |
-| `core.py` | Finds tracks, artwork and lyrics |
-| `artmusic.py` | Turns images into terminal characters |
-
-## If something stops playing
-
-YouTube changes often, and an old `yt-dlp` is the usual cause. Update it with `pip install -U yt-dlp`.
+[MIT](LICENSE). The demo song, "Rush Hour", is from [OS Plays](https://github.com/Anasarfeen123/os-plays). The website's fonts have their [own licences](site/fonts/LICENSES.txt).

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MusicalTerm: a music player for your terminal</title>
+<meta name="description" content="Search for a song, paste a link or open a folder. MusicalTerm plays it in your terminal, with the album cover, synced lyrics and a dancer.">
+<meta name="theme-color" content="#ffaf00">
+<meta property="og:title" content="MusicalTerm">
+<meta property="og:description" content="A music player for your terminal, with album covers, synced lyrics and a dancer.">
+<meta property="og:image" content="https://anasarfeen123.github.io/MusicalTerm/img/card.png">
+<meta property="og:url" content="https://anasarfeen123.github.io/MusicalTerm/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>MusicalTerm</h1>
+  <div class="intro">
+    <p>A music player that lives in your terminal. Search for a song, paste a link or open a folder, and it plays with the album cover, the lyrics in time, and a dancer who follows the beat.</p>
+    <div class="get">
+      <div class="command"><code id="cmd">curl -fsSL https://anasarfeen123.github.io/MusicalTerm/install.sh | sh</code><button type="button" data-copy="cmd">Copy</button></div>
+      <p>For Linux and macOS. <a href="#install">Other ways to install</a></p>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="player" aria-label="Demo">
+  <div class="screen" id="screen" tabindex="0" role="group" aria-label="Recording of MusicalTerm playing the song Rush Hour. Space plays or pauses, V changes the view, T changes the theme, Z turns on party mode.">
+    <canvas id="canvas" aria-hidden="true"></canvas>
+    <button type="button" id="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Play the demo</button>
+  </div>
+  <div class="controls">
+    <button type="button" id="play" aria-pressed="false">Play</button>
+    <div class="set" role="group" aria-label="View" id="views">
+      <button type="button" data-view="album">Album</button><button type="button" data-view="dancer">Dancer</button><button type="button" data-view="lyrics">Lyrics</button><button type="button" data-view="party">Party</button>
+    </div>
+    <div class="set themes" role="group" aria-label="Theme" id="themes">
+      <button type="button" data-theme="ember">Ember</button><button type="button" data-theme="neon">Neon</button><button type="button" data-theme="rose">Rose</button><button type="button" data-theme="mono">Mono</button><button type="button" data-theme="matrix">Matrix</button><button type="button" data-theme="album">From the cover</button>
+    </div>
+  </div>
+  <p class="note" id="note">This is a recording of the real player, so it needs no install. The bars show what mpv measured in the song.</p>
+  <audio id="audio" src="demo/song.mp3" preload="none" loop></audio>
+</section>
+
+<section class="what">
+  <h2>What it plays</h2>
+  <div class="cols">
+    <p>Type a song or singer and pick from the results. Paste a YouTube link to a song or a whole playlist. Or point it at a folder of your own music, and it reads the titles, covers and <code>.lrc</code> lyrics stored there.</p>
+    <p>Close it, and next time it offers to carry on with the same queue. Your volume, theme, favourites and recent searches are kept too, in one file on your computer.</p>
+  </div>
+  <figure>
+    <img src="img/home.png" width="1000" height="580" alt="The opening screen: the MusicalTerm banner, a stick figure dancing on top of the search box, and a list with the last queue, favourites and recent searches." loading="lazy">
+  </figure>
+</section>
+
+<section class="what">
+  <h2>Real covers, or blocks</h2>
+  <div class="pair">
+    <figure><img src="img/cover-real.png" width="660" height="690" alt="The album panel showing the cover as a sharp picture." loading="lazy"><figcaption>Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the picture itself.</figcaption></figure>
+    <figure><img src="img/cover-blocks.png" width="660" height="690" alt="The same panel with the cover drawn in coloured blocks." loading="lazy"><figcaption>Everywhere else it is drawn in blocks. Press I if you like that better anyway.</figcaption></figure>
+  </div>
+</section>
+
+<section id="install">
+  <h2>Install</h2>
+  <ol class="steps">
+    <li>
+      <h3>Get mpv</h3>
+      <p>MusicalTerm uses it to play the sound.</p>
+      <dl>
+        <dt>Fedora</dt><dd><code>sudo dnf install mpv</code></dd>
+        <dt>Ubuntu, Debian</dt><dd><code>sudo apt install mpv python3-venv</code></dd>
+        <dt>Arch</dt><dd><code>sudo pacman -S mpv</code></dd>
+        <dt>macOS</dt><dd><code>brew install mpv</code></dd>
+      </dl>
+    </li>
+    <li>
+      <h3>Get MusicalTerm</h3>
+      <p>The <a href="install.sh">install script</a> puts it in a folder of its own, needs no sudo, and can remove itself. It needs Python 3.10 or newer.</p>
+      <div class="command"><code id="cmd2">curl -fsSL https://anasarfeen123.github.io/MusicalTerm/install.sh | sh</code><button type="button" data-copy="cmd2">Copy</button></div>
+      <p>If you use pipx:</p>
+      <div class="command"><code id="cmd3">pipx install git+https://github.com/Anasarfeen123/MusicalTerm</code><button type="button" data-copy="cmd3">Copy</button></div>
+    </li>
+    <li>
+      <h3>Play something</h3>
+      <dl>
+        <dt>Open it</dt><dd><code>musicalterm</code></dd>
+        <dt>Search</dt><dd><code>musicalterm "scott joplin"</code></dd>
+        <dt>Your music</dt><dd><code>musicalterm ~/Music</code></dd>
+        <dt>Check the setup</dt><dd><code>musicalterm --check</code></dd>
+      </dl>
+    </li>
+  </ol>
+  <p class="small">On Windows, use it inside WSL. To remove it, run the install command again with <code>-s -- --uninstall</code> at the end.</p>
+</section>
+
+<section>
+  <h2>Keys</h2>
+  <dl class="keys">
+    <div><dt>Space</dt><dd>Play or pause</dd></div><div><dt>N, B</dt><dd>Next, previous</dd></div><div><dt>← →</dt><dd>Back or forward 10 seconds</dd></div>
+    <div><dt>↑ ↓</dt><dd>Volume, or move in the queue</dd></div><div><dt>O</dt><dd>Open a song or search</dd></div><div><dt>Tab</dt><dd>Player or queue</dd></div>
+    <div><dt>/</dt><dd>Filter the queue</dd></div><div><dt>F, A</dt><dd>Favourite, show only favourites</dd></div><div><dt>S, L</dt><dd>Shuffle, repeat</dd></div>
+    <div><dt>V</dt><dd>Album, dancer or lyrics</dd></div><div><dt>T</dt><dd>Change theme</dd></div><div><dt>I</dt><dd>Real picture or blocks</dd></div>
+    <div><dt>E</dt><dd>Equaliser</dd></div><div><dt>Z</dt><dd>Party mode</dd></div><div><dt>?</dt><dd>All the keys</dd></div>
+  </dl>
+  <p class="small">The mouse works too, and on Linux so do your keyboard's media keys.</p>
+</section>
+
+<section>
+  <h2>Good to know</h2>
+  <div class="cols">
+    <p>Online songs come from YouTube through <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a>. That isn't an official way to use YouTube and may go against its terms, so whether to use it is your call. It only plays songs; it doesn't save them.</p>
+    <p>YouTube changes often, and songs can stop loading until yt-dlp catches up. <code>musicalterm --update</code> usually fixes it. Lyrics come from <a href="https://lrclib.net">LRCLIB</a>, which is sent the song's title and artist.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Made by <a href="https://github.com/Anasarfeen123">Anas Arfeen</a>. Free under the MIT licence. <a href="https://github.com/Anasarfeen123/MusicalTerm">Source on GitHub</a></p>
+  <p>The demo song is “Rush Hour” from <a href="https://anasarfeen123.github.io/os-plays/">OS Plays</a>.</p>
+</footer>
+<script src="player.js"></script>
+</body>
+</html>

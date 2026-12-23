@@ -1,4 +1,7 @@
-test.py
-__pycache__/*
-musicalterm_crash.log
-*.jpg
+__pycache__/
+*.egg-info/
+dist/
+.venv/
+.pytest_cache/
+site/demo/*-*.json
+site/install.sh
