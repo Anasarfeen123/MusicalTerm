@@ -84,6 +84,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="musicalterm", description="A music player that lives in your terminal.",
                                      epilog='Examples:  musicalterm "boards of canada"   musicalterm ~/Music   musicalterm https://youtu.be/…')
     parser.add_argument("what", nargs="*", help="a search, a YouTube link, or a music file or folder")
+    parser.add_argument("--playlist", metavar="NAME", help="play a playlist you saved")
+    parser.add_argument("--playlists", action="store_true", help="list the playlists you saved")
     parser.add_argument("--theme", choices=NAMES, help="start with this theme")
     parser.add_argument("--check", action="store_true", help="check that everything it needs is installed")
     parser.add_argument("--update", action="store_true", help="update yt-dlp, if songs stop playing")
@@ -93,6 +95,16 @@ def main(argv=None):
         return check()
     if args.update:
         return update()
+    if args.playlists or args.playlist:
+        from .store import Store
+        saved = {name.lower(): name for name in Store().get("playlists", {})}
+        if args.playlists:
+            print("\n".join(sorted(saved.values(), key=str.lower)) or "No playlists yet. Press W while songs are in the queue to save one.")
+            return 0
+        if args.playlist.lower() not in saved:
+            print(f"There's no playlist called {args.playlist}. See them with: musicalterm --playlists", file=sys.stderr)
+            return 1
+        args.playlist = saved[args.playlist.lower()]
     if os.name != "posix":
         print("MusicalTerm needs Linux or macOS. On Windows, use WSL.", file=sys.stderr)
         return 1
@@ -112,13 +124,16 @@ def main(argv=None):
     os.environ["PATH"] += os.pathsep + os.path.dirname(sys.executable)  # where pip puts deno, which yt-dlp uses
     app = App(None, Store())
     app.player = Mpv(lambda name, data: name != "pause" and app.post("mpv", (name, data)), app.volume)
+    app.player.even = app.even
     if args.theme:
         app.theme = args.theme
     try:
         app.player.start()
         if sys.platform == "linux":
             app.changed = mpris.start(app)
-        if args.what:
+        if args.playlist and app.playlists.get(args.playlist):
+            app.fill(app.playlists[args.playlist], start=0)
+        elif args.what:
             what = " ".join(args.what)
             app.typed = what
             app.open(what)

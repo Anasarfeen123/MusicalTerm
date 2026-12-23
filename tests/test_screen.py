@@ -40,6 +40,12 @@ def test_every_screen_draws_at_every_size(app, size, theme):
     app.help = True
     view.draw(*size)
     app.help, app.prompt = False, True
+    app.playlists = {f"list {i}": tracks(2) for i in range(30)}
+    for app.choice in (-1, 5, 29):
+        view.draw(*size)
+    app.prompt, app.naming = False, True
+    view.draw(*size)
+    app.naming, app.results, app.panel = False, tracks(3), "queue"
     view.draw(*size)
 
 
@@ -96,6 +102,17 @@ def test_the_pointer_says_what_a_click_would_do(app):
     assert parse_keys(b"\x1b[<35;3;4M")[0] == [("mouse", "move", 2, 3)]
 
 
+def test_every_key_can_be_read_in_a_small_window(app):
+    from musicalterm.view import KEYS
+    play(app)
+    app.key("?")
+    seen = ""
+    for _ in range(len(KEYS)):
+        seen += View(app).draw(MIN_W, MIN_H).text()
+        app.key("down")
+    assert all(what in seen for _, what in KEYS)
+
+
 def test_song_titles_cannot_control_the_terminal():
     assert clean("a\x1b]2;bad\x07\nb\u202e") == "a ]2;bad b"
     assert text_width(fit("日本語" * 9, 10)) <= 10
@@ -106,6 +123,7 @@ def test_keys():
     assert parse_keys(b"\x1b[<64;3;4M\x1b[<0;1;2M\x1b[<0;1;2m")[0] == [("mouse", "wheelup", 2, 3), ("mouse", "click", 0, 1)]
     assert parse_keys(b"\x1b[200~https://x\nq\x1b[201~")[0] == [("paste", "https://x q")]
     assert parse_keys(b"\x1b")[0] == ["esc"]
+    assert parse_keys(b"\x1b[1;2A\x1b[1;2B")[0] == ["shift-up", "shift-down"]
     assert parse_keys(b"\x1b[", final=False) == ([], b"\x1b[")
     assert parse_keys(b"\x1b_Gi=31;OK\x1b\\n")[0] == ["n"]
 

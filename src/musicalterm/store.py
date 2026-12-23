@@ -29,6 +29,10 @@ class Store:
     def tracks(self, name):
         return [t for t in map(Track.restore, self.get(name, [])) if t]
 
+    def playlist(self, name):
+        tracks = self.get("playlists", {}).get(name)
+        return [t for t in map(Track.restore, tracks) if t] if isinstance(tracks, list) else []
+
     def save(self, **values):
         self.data.update(values)
         try:

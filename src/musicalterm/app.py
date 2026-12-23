@@ -51,6 +51,52 @@ class Queue:
             return self.history.pop()
         return max(0, self.current - 1) if self.tracks else None
 
+    def _renumber(self, new):
+        """Songs have moved. `new` turns an old position into the new one, or None if the song is gone."""
+        self.current = -1 if self.current < 0 else new(self.current)
+        self.upcoming = [i for i in map(new, self.upcoming) if i is not None]
+        self.history = [i for i in map(new, self.history) if i is not None]
+
+    def insert(self, at, tracks, soon=False):
+        """Add songs at a position. With shuffle on they are dealt in at random, or next if `soon`."""
+        n = len(tracks)
+        self.tracks[at:at] = tracks
+        self._renumber(lambda i: i + n if i >= at else i)
+        added = list(range(at, at + n))
+        if soon:
+            self.upcoming[:0] = added
+        else:
+            for i in added:
+                self.upcoming.insert(random.randint(0, len(self.upcoming)), i)
+
+    def remove(self, at):
+        """Take a song out. If it is the current one, the song before it becomes current, so the next one follows."""
+        track = self.tracks.pop(at)
+        was = self.current
+        self._renumber(lambda i: None if i == at else i - (i > at))
+        if was == at:
+            self.current = at - 1
+        return track
+
+    def move(self, at, to):
+        self.tracks.insert(to, self.tracks.pop(at))
+
+        def new(i):
+            if i == at:
+                return to
+            i -= i > at
+            return i + (i >= to)
+        self._renumber(new)
+
+    def soon(self, at):
+        """Play this song next. Returns its new position."""
+        if self.shuffle:
+            self.upcoming = [at] + [i for i in self.upcoming if i != at]
+            return at
+        to = self.current + 1 if at > self.current else self.current
+        self.move(at, to)
+        return to
+
     def set_shuffle(self, on):
         self.shuffle = on
         self.deal()
@@ -72,6 +118,8 @@ class App:
         self.loop = self.loop if self.loop in LOOPS else "all"
         self.favourites = {t.url: t for t in store.tracks("favourites")}
         self.saved = store.tracks("queue")
+        self.even = store.get("even", True)
+        self.playlists = {name: found for name in store.get("playlists", {}) if (found := store.playlist(name))}
         self.recent = [s for s in store.get("recent", []) if isinstance(s, str)][:8]
 
         self.paused = self.muted = self.party = self.help = self.done = False
@@ -88,6 +136,13 @@ class App:
         self.filter, self.filtering, self.only_favourites = "", False, False
         self.prompt, self.typed, self.choice, self.prompt_error = True, "", -1, ""
         self.message, self.message_until = "", 0
+        self.results = None       # songs found while a queue is already playing
+        self.over = False         # the current song has just ended
+        self.lined = None         # the song mpv will play by itself after this one
+        self.removed = None       # (position, song), for undo
+        self.naming = False       # typing a name for a playlist
+        self.doomed = None        # the playlist that a second Delete removes
+        self.help_scroll = 0
         self.levels, self.beat, self.step = [0.0] * len(BANDS), 0.0, 0
         self.ticks, self.last_beat = 0, 0
         self.zones = []           # clickable areas from the last drawing
@@ -152,6 +207,7 @@ class App:
             else:
                 self.skip_broken(sources.SourceError("The sound couldn't be played."))
         elif name == "gone":
+            self.lined = None
             try:
                 self.player.start()
                 self.player.set_volume(self.volume)
@@ -165,7 +221,8 @@ class App:
 
     # ── Songs ────────────────────────────────────────────────────────────────
 
-    def open(self, text):
+    def open(self, text, add=False):
+        """Find songs and play them, or with `add`, put them at the end of the queue."""
         text = text.strip()
         if not text:
             return
@@ -180,6 +237,13 @@ class App:
                 self.prompt, self.prompt_error = True, str(error)
                 return
             self.recent = [text] + [r for r in self.recent if r != text][:7]
+            if found.kind == "search" and self.queue.tracks:
+                self.show_results(found.tracks)
+                self.look_up(found.tracks[0])
+                return
+            if add and self.queue.tracks:
+                self.add(found.tracks)
+                return
             self.fill(found.tracks, start=0 if found.kind in ("song", "folder", "playlist") else None)
             if found.kind == "search":
                 self.say("Pick a song and press Enter", 6)
@@ -189,28 +253,138 @@ class App:
     def cancel_search(self):
         self.search_token, self.busy = None, ""
 
+    def show_results(self, tracks):
+        self.results, self.prompt, self.typed, self.panel = tracks, False, "", "queue"
+        self.filter, self.filtering, self.only_favourites, self.cursor, self.scroll = "", False, False, 0, 0
+
+    def close_results(self):
+        self.results, self.filter, self.only_favourites = None, "", False
+        self.cursor, self.scroll = max(0, self.queue.current), 0
+
+    def listed(self):
+        """The songs the list is showing."""
+        return self.queue.tracks if self.results is None else self.results
+
+    def add(self, tracks):
+        self.queue.insert(len(self.queue.tracks), list(tracks))
+        self.prompt, self.typed = False, ""
+        self.say(f"Added {len(tracks)} songs to the end of the queue" if len(tracks) != 1 else f"Added “{tracks[0].title}” to the end of the queue")
+
+    def choose(self, index):
+        """Enter on a song in the list."""
+        self.fails = 0
+        if self.results is not None:
+            track, at = self.results[index], self.queue.current + 1
+            self.close_results()
+            self.queue.insert(at, [track], soon=True)
+            index = at
+        self.play(index)
+        self.panel = "player"
+
+    def play_soon(self, index):
+        if self.results is not None:
+            track = self.results[index]
+            self.queue.insert(self.queue.current + 1, [track], soon=True)
+        elif index == self.queue.current:
+            return
+        else:
+            track = self.queue.tracks[index]
+            to = self.queue.soon(index)
+            self.cursor = index if to != index and index + 1 < len(self.queue.tracks) else to
+        self.say(f"Next: “{track.title}”")
+
+    def take_out(self, index):
+        if self.results is not None or not 0 <= index < len(self.queue.tracks):
+            return
+        playing = index == self.queue.current and self.track is not None
+        self.removed = (index, self.queue.remove(index))
+        self.cursor = max(0, min(index, len(self.queue.tracks) - 1))
+        self.say(f"Removed “{self.removed[1].title}”. U puts it back", 5)
+        if not self.queue.tracks:
+            self.saved = []
+        if playing:
+            after = self.queue.peek("all") if self.queue.tracks else None
+            if after is None and self.queue.tracks:
+                after = 0
+            if after is None:
+                self.halt()
+            else:
+                self.play(after, remember=False)
+
+    def put_back(self):
+        if self.removed and self.results is None:
+            index, track = self.removed
+            index = min(index, len(self.queue.tracks))
+            self.queue.insert(index, [track])
+            self.cursor, self.removed = index, None
+            self.say(f"Put back “{track.title}”")
+
+    def shift(self, by):
+        """Move the chosen song up or down the queue."""
+        if self.results is not None:
+            return
+        if self.filter or self.only_favourites:
+            self.say("Clear the filter first (Esc) to move songs")
+            return
+        to = self.cursor + by
+        if 0 <= self.cursor < len(self.queue.tracks) and 0 <= to < len(self.queue.tracks):
+            self.queue.move(self.cursor, to)
+            self.cursor = to
+
+    def halt(self):
+        """Nothing left to play."""
+        self.plays += 1
+        self.player.stop()
+        self.track = self.stream = self.lined = self.cover = self.tint = None
+        self.lyrics, self.loading, self.paused = [], False, False
+        self.tell_desktop()
+
+    # ── Playlists ────────────────────────────────────────────────────────────
+
+    def save_playlist(self, name):
+        name = " ".join(name.split())[:60]
+        if name and self.queue.tracks:
+            new = name not in self.playlists
+            self.playlists[name] = list(self.queue.tracks)
+            self.naming, self.typed = False, ""
+            self.say(f"{'Saved' if new else 'Replaced'} “{name}”. Press O to find it", 5)
+            self.save()
+
+    def delete_playlist(self, name):
+        if self.doomed == name:
+            del self.playlists[name]
+            self.doomed, self.choice = None, -1
+            self.save()
+        else:
+            self.doomed = name
+
     def fill(self, tracks, start=None, current=-1):
         """Replace the queue. The song that is playing carries on until another one starts."""
         self.queue = Queue(tracks, current, self.queue.shuffle)
-        self.filter, self.filtering, self.only_favourites = "", False, False
+        self.filter, self.filtering, self.only_favourites, self.results, self.removed = "", False, False, None, None
         self.cursor, self.scroll, self.prompt, self.typed = max(0, start or 0), 0, False, ""
         self.panel = "queue" if start is None else "player"
         if start is not None:
             self.play(start)
 
-    def play(self, index, remember=True, retry=False):
+    def play(self, index, remember=True, retry=False, going=None):
+        """Start a song. `going` is its stream if mpv has already moved on to it by itself."""
         if not 0 <= index < len(self.queue.tracks):
             return
         self.queue.go(index, remember)
         track = self.track = self.queue.tracks[index]
-        self.cursor, self.loading, self.paused = index, True, False
+        self.loading, self.paused, self.lined = True, False, None
+        if self.results is None:
+            self.cursor = index
         if not retry:
             self.plays, self.retried = self.plays + 1, False
             self.cover = self.tint = self.cover_url = None
             self.lyrics, self.lyrics_state = [], "looking"
         self.trouble, self.early = "", 0
         self.stream, play, self.waiting = None, self.plays, None
-        self.player.stop()
+        if not going and not self.over:  # a song that has ended may still have its last moment to sound
+            self.player.stop()
+        self.over = False
 
         def ready(stream, error):
             if self.plays != play or self.track is not track:
@@ -224,13 +398,16 @@ class App:
                 track.duration = stream.duration
             if stream.artist and not track.artist:
                 track.artist = stream.artist
-            self.start_sound(play, stream, max(0, stream.ready_at - 1.8 - time.time()))
+            if not going:
+                self.start_sound(play, stream, max(0, stream.ready_at - 1.8 - time.time()))
             self.tell_desktop()
             if not retry:
                 self.work(lambda: self.load_cover(track, stream), lambda r, e: self.plays == play and self.show_cover(r, stream))
                 self.work(lambda: self.words.find(track, stream.duration), lambda r, e: self.plays == play and self.show_lyrics(r))
         known = self.streams.get(track.url)
-        if known and known[0] is None and not retry:
+        if going:
+            ready(going, None)
+        elif known and known[0] is None and not retry:
             self.waiting = (track, ready)  # already being looked up
         elif known and time.time() - known[1] < FRESH and not retry:
             ready(known[0], None)
@@ -281,11 +458,11 @@ class App:
         self.play(after)
 
     def finished(self):
-        if self.loop == "one" and self.track:
-            self.play(self.queue.current, remember=False)
-            return
-        after = self.queue.peek(self.loop)
-        if after is None:
+        self.over = True
+        after = self.queue.current if self.loop == "one" and self.track else self.queue.peek(self.loop)
+        if self.lined and after is not None and self.queue.tracks[after] is self.lined[0]:
+            self.play(after, going=self.lined[1])
+        elif after is None:
             self.track, self.loading = None, False
             self.say("That was the last song", 6)
             self.tell_desktop()
@@ -297,6 +474,30 @@ class App:
         after = self.queue.peek(self.loop)
         if after is not None and not self.loading and self.loop != "one" and self.position() >= 8:
             self.look_up(self.queue.tracks[after])
+
+    def line_up(self):
+        """Near the end of a song, hand mpv the next one so there is no gap. Take it back if the plan changes."""
+        after = self.queue.current if self.loop == "one" else self.queue.peek(self.loop)
+        track = self.queue.tracks[after] if after is not None else None
+        if self.lined:
+            if track is not self.lined[0]:
+                self.lined = None
+                self.player.unline()
+            return
+        left = (self.duration() or 0) - self.position()
+        if track is None or not 0.5 < left < 20:
+            return
+        if track.local:
+            try:
+                stream = self.sources.resolve(track)
+            except sources.SourceError:
+                return  # it will be explained and skipped when its turn comes
+        else:
+            stream, when = self.streams.get(track.url) or (None, 0)
+            if not stream or time.time() - when > FRESH or stream.ready_at > time.time():
+                return
+        self.lined = (track, stream)
+        self.player.line_up(stream.url, stream.headers)
 
     def look_up(self, track):
         if track.local or track.url in self.streams:
@@ -376,7 +577,7 @@ class App:
 
     def favourite(self):
         shown = self.shown()
-        track = self.queue.tracks[self.cursor] if self.panel == "queue" and self.cursor in shown else self.track
+        track = self.listed()[self.cursor] if self.panel == "queue" and self.cursor in shown else self.track
         if not track:
             return
         if self.favourites.pop(track.url, None):
@@ -388,7 +589,7 @@ class App:
     def shown(self):
         """Queue positions that pass the filter."""
         needle = self.filter.lower().strip()
-        return [i for i, t in enumerate(self.queue.tracks)
+        return [i for i, t in enumerate(self.listed())
                 if (not self.only_favourites or t.url in self.favourites) and (not needle or needle in f"{t.title} {t.artist}".lower())]
 
     def move(self, by):
@@ -400,17 +601,33 @@ class App:
     # ── The opening screen ───────────────────────────────────────────────────
 
     def offers(self):
-        """Things to pick on the opening screen, as (label, action)."""
+        """Things to pick on the opening screen, as (label, what it plays, where it starts, playlist name)."""
+        typed = self.typed.lower().strip()
         out = []
-        if self.saved and not self.queue.tracks:
-            at = min(self.store.get("current", 0), len(self.saved) - 1)
+        if self.saved and not self.queue.tracks and not typed:
+            at = max(0, min(self.store.get("current", 0), len(self.saved) - 1))
             more = f" and {len(self.saved) - 1} more" if len(self.saved) > 1 else ""
-            out.append((f"▶ Carry on with {self.saved[at].title}{more}", lambda: self.fill(self.saved, start=max(0, at))))
-        if self.favourites:
+            out.append((f"▶ Carry on with {self.saved[at].title}{more}", self.saved, at, None))
+        if self.favourites and not typed:
             n = len(self.favourites)
-            out.append((f"♥ Play your favourites ({n} song{'s' if n > 1 else ''})", lambda: self.fill(list(self.favourites.values()), start=0)))
-        out += [(f"↺ {text}", lambda text=text: self.open(text)) for text in self.recent[:5]]
+            out.append((f"♥ Play your favourites ({n} song{'s' if n > 1 else ''})", list(self.favourites.values()), 0, None))
+        for name, tracks in sorted(self.playlists.items(), key=lambda item: item[0].lower()):
+            if typed in name.lower():
+                label = f"Press Delete again to remove {name}" if name == self.doomed else f"{name} ({len(tracks)} song{'s' if len(tracks) > 1 else ''})"
+                out.append((f"≡ {label}", tracks, 0, name))
+        if not typed:
+            out += [(f"↺ {text}", text, 0, None) for text in self.recent[:5]]
         return out
+
+    def take(self, offer, add=False):
+        _, what, start, _ = offer
+        self.prompt_error, self.choice = "", -1
+        if isinstance(what, str):
+            self.open(what, add)
+        elif add and self.queue.tracks:
+            self.add(what)
+        else:
+            self.fill(what, start=start)
 
     # ── Input ────────────────────────────────────────────────────────────────
 
@@ -420,7 +637,17 @@ class App:
         elif isinstance(event, tuple) and event[0] == "mouse":
             self.mouse(*event[1:])
         elif self.help:
-            self.help = event not in ("?", "q", "esc", "enter")
+            if event in ("down", "up"):
+                self.help_scroll = max(0, self.help_scroll + (1 if event == "down" else -1))
+            else:
+                self.help = event not in ("?", "q", "esc", "enter")
+        elif self.naming:
+            if event == "esc":
+                self.naming, self.typed = False, ""
+            elif event == "enter":
+                self.save_playlist(self.typed)
+            else:
+                self.typed = self._edit(self.typed, event)
         elif self.prompt:
             self.prompt_key(event)
         elif self.filtering:
@@ -444,7 +671,9 @@ class App:
         return text + event if len(event) == 1 else text
 
     def prompt_key(self, event):
-        offers = self.offers() if not self.typed else []
+        offers = self.offers()
+        if event != "delete":
+            self.doomed = None
         if event == "esc":
             if self.busy:
                 self.cancel_search()
@@ -456,12 +685,14 @@ class App:
                 self.done = True
         elif self.busy:
             return
-        elif event == "enter":
-            if self.typed.strip():
-                self.open(self.typed)
-            elif 0 <= self.choice < len(offers):
-                self.prompt_error = ""
-                offers[self.choice][1]()
+        elif event == "enter" or event == "tab" and self.queue.tracks:
+            if 0 <= self.choice < len(offers):
+                self.take(offers[self.choice], add=event == "tab")
+            elif self.typed.strip():
+                self.open(self.typed, add=event == "tab")
+        elif event == "delete":
+            if 0 <= self.choice < len(offers) and offers[self.choice][3]:
+                self.delete_playlist(offers[self.choice][3])
         elif event in ("down", "tab"):
             self.choice = min(len(offers) - 1, self.choice + 1)
         elif event in ("up", "backtab"):
@@ -486,7 +717,7 @@ class App:
         if key == "q":
             self.done = True
         elif key == "?":
-            self.help = True
+            self.help, self.help_scroll = True, 0
         elif key in (" ", "p"):
             self.pause(not self.paused if self.track else False)
         elif key == "n":
@@ -505,16 +736,35 @@ class App:
             self.move({"up": -1, "down": 1, "pageup": -10, "pagedown": 10, "home": -10**6, "end": 10**6}[key])
         elif key == "enter" and listing:
             if self.cursor in self.shown():
-                self.fails = 0
-                self.play(self.cursor)
-                self.panel = "player"
+                self.choose(self.cursor)
+        elif key in ("x", "delete") and listing:
+            if self.cursor in self.shown():
+                self.take_out(self.cursor)
+        elif key == "u":
+            self.put_back()
+        elif key == "y" and listing:
+            if self.cursor in self.shown():
+                self.play_soon(self.cursor)
+        elif key in ("shift-up", "[") and listing:
+            self.shift(-1)
+        elif key in ("shift-down", "]") and listing:
+            self.shift(1)
+        elif key == "w":
+            if self.queue.tracks:
+                self.naming, self.typed = True, ""
+        elif key == "g":
+            self.even = not self.even
+            self.player.set_even(self.even)
+            self.say("Even volume on: every song is equally loud" if self.even else "Even volume off: songs play as they were made")
         elif key == "tab":
             self.panel = "player" if listing else "queue"
-            if not listing and self.queue.current >= 0:
+            if not listing and self.queue.current >= 0 and self.results is None:
                 self.cursor = self.queue.current
         elif key == "esc" and listing:
             if self.filter or self.only_favourites:
                 self.filter, self.only_favourites = "", False
+            elif self.results is not None:
+                self.close_results()
             else:
                 self.panel = "player"
         elif key == "/":
@@ -600,8 +850,12 @@ class App:
             self.last_beat, self.step = self.ticks, self.step + 1
         if self.ticks % 20 == 0 and playing:
             self.fetch_ahead()
+        if self.ticks % 5 == 0 and playing:
+            self.line_up()
 
     def save(self):
-        self.store.save(volume=self.volume, theme=self.theme, view=self.view, loop=self.loop, bars=self.bars_on, pictures=self.real_pictures, shuffle=self.queue.shuffle,
+        self.store.save(volume=self.volume, theme=self.theme, view=self.view, loop=self.loop, bars=self.bars_on, pictures=self.real_pictures, even=self.even, shuffle=self.queue.shuffle,
                         recent=self.recent, favourites=[t.save() for t in self.favourites.values()],
-                        **({"queue": [t.save() for t in self.queue.tracks], "current": max(0, self.queue.current)} if self.queue.tracks else {}))
+                        playlists={name: [t.save() for t in tracks] for name, tracks in self.playlists.items()},
+                        queue=[t.save() for t in self.queue.tracks or self.saved],
+                        **({"current": max(0, self.queue.current)} if self.queue.tracks else {}))

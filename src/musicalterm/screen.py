@@ -194,6 +194,8 @@ def parse_keys(data, final=True):
                         events.append(("mouse", kind, x - 1, y - 1))
                 else:
                     name = _KEYS.get(end) or _KEYS.get(args.split(";")[0] + end)
+                    if name in ("up", "down") and args.endswith(";2"):
+                        name = "shift-" + name
                     if name:
                         events.append(name)
                 data = data[m.end():]

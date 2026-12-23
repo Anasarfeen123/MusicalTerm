@@ -1,10 +1,12 @@
 import json
+import random
 import time
 
+import pytest
 from conftest import FakePlayer, tracks
 
 from musicalterm.app import App, Queue
-from musicalterm.sources import Stream
+from musicalterm.sources import Stream, Track
 from musicalterm.store import Store
 
 
@@ -117,9 +119,9 @@ def test_everything_is_remembered(app, tmp_path):
     assert again.volume == 35 and again.theme == "neon" and list(again.favourites) == ["u1"]
     assert [t.title for t in again.saved] == ["Song 0", "Song 1", "Song 2"] and again.recent == ["a playlist"]
     again.work = app.work
-    label, carry_on = again.offers()[0]
-    assert "Song 1" in label
-    carry_on()
+    offer = again.offers()[0]
+    assert "Song 1" in offer[0]
+    again.take(offer)
     assert again.track.url == "u1"
 
 
@@ -141,3 +143,204 @@ def test_a_new_song_ignores_the_old_ones_late_answer(app):
     assert loaded(app) == []
     late[1][1](late[1][0](), None)
     assert loaded(app) == ["sound:u1"]
+
+
+# ── Changing the queue ───────────────────────────────────────────────────────
+
+def titles(queue):
+    return [t.title[-1] for t in queue.tracks]
+
+
+def order(queue):
+    """Every song still to come, in the order it will play."""
+    q = Queue(queue.tracks, queue.current)
+    q.shuffle, q.upcoming = queue.shuffle, list(queue.upcoming)
+    out = []
+    while (after := q.peek("off")) is not None:
+        q.go(after)
+        out.append(q.tracks[after].title[-1])
+    return out
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+def test_any_change_keeps_the_playing_song_and_loses_nothing(shuffle):
+    rng = random.Random(5)
+    for _ in range(300):
+        q = Queue(tracks(6), rng.randrange(6), shuffle)
+        for _ in range(rng.randrange(3)):
+            q.go(q.peek())
+        playing, before = q.tracks[q.current], order(q)
+        at, to = rng.randrange(6), rng.randrange(6)
+        what = rng.choice(["move", "soon", "remove", "insert"])
+        if what == "move":
+            q.move(at, to)
+        elif what == "soon" and at != q.current:
+            title = q.tracks[at].title[-1]
+            q.soon(at)
+            assert order(q)[0] == title
+        elif what == "remove" and at != q.current:
+            gone = q.remove(at).title[-1]
+            assert order(q) == [x for x in before if x != gone]
+        elif what == "insert":
+            q.insert(at, [Track("Song X", "x")], soon=shuffle)
+            assert "X" in order(q) or at <= q.current
+        assert q.tracks[q.current] is playing
+        assert all(0 <= i < len(q.tracks) for i in q.upcoming + q.history)
+        if shuffle:
+            assert q.current not in q.upcoming and len(set(q.upcoming)) == len(q.upcoming)
+
+
+def test_removing_songs_and_undo(app):
+    app.open("a playlist")
+    app.key("tab")
+    app.key("down")
+    app.key("x")
+    assert titles(app.queue) == ["0", "2"] and app.track.title == "Song 0"
+    app.key("u")
+    assert titles(app.queue) == ["0", "1", "2"]
+
+
+def test_removing_the_playing_song_plays_the_next(app):
+    app.open("a playlist")
+    app.key("tab")
+    app.key("x")
+    assert app.track.title == "Song 1" and app.queue.tracks[app.queue.current] is app.track
+    app.key("x")
+    app.key("x")
+    assert app.track is None and app.queue.tracks == [] and app.player.calls[-1][0] == "stop"
+    app.save()
+    assert app.store.tracks("queue") == []
+
+
+def test_removing_the_last_song_in_the_list_while_it_plays(app):
+    app.open("a playlist")
+    app.play(2)
+    app.key("tab")
+    app.key("x")
+    assert app.track.title == "Song 0"
+
+
+def test_moving_songs(app):
+    app.open("a playlist")
+    app.key("tab")
+    app.key("shift-down")
+    assert titles(app.queue) == ["1", "0", "2"] and app.queue.current == 1 and app.cursor == 1
+    app.key("[")
+    app.key("[")
+    assert titles(app.queue) == ["0", "1", "2"]
+
+
+def test_play_next(app):
+    app.open("a playlist")
+    app.key("tab")
+    app.key("end")
+    app.key("y")
+    assert titles(app.queue) == ["0", "2", "1"]
+
+
+def test_searching_keeps_the_queue(app):
+    app.open("a playlist")
+    app.open("search")
+    assert app.results and len(app.queue.tracks) == 3
+    app.key("down")
+    app.key("y")
+    assert app.results and [t.title for t in app.queue.tracks] == ["Song 0", "Song 1", "Song 1", "Song 2"]
+    app.key("x")
+    app.key("enter")
+    assert app.results is None and len(app.queue.tracks) == 5 and app.queue.current == 1 and app.panel == "player"
+    app.open("search")
+    app.key("esc")
+    assert app.results is None and app.cursor == 1 and app.track is app.queue.tracks[1]
+
+
+def test_adding_to_the_queue(app):
+    app.open("a playlist")
+    app.key("o")
+    for ch in "more":
+        app.key(ch)
+    app.key("tab")
+    assert len(app.queue.tracks) == 6 and app.queue.current == 0 and not app.prompt
+
+
+# ── Playlists ────────────────────────────────────────────────────────────────
+
+def test_playlists(app, tmp_path):
+    app.open("a playlist")
+    app.key("w")
+    for ch in "Rainy  day":
+        app.key(ch)
+    app.key("enter")
+    app.key("x")
+    again = App(FakePlayer(), Store(tmp_path / "state.json"), app.sources, app.words)
+    again.work = app.work
+    for ch in "rai":
+        again.key(ch)
+    again.key("down")
+    again.key("enter")
+    assert len(again.queue.tracks) == 3 and again.track.title == "Song 0"
+    again.key("o")
+    again.choice = next(i for i, o in enumerate(again.offers()) if o[3] == "Rainy day")
+    again.key("delete")
+    assert "Rainy day" in again.playlists
+    again.key("delete")
+    assert again.playlists == {} and Store(tmp_path / "state.json").get("playlists", {}) == {}
+
+
+def test_damaged_playlists_are_ignored(tmp_path):
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"playlists": {"a": 3, "b": [{"title": "x"}], "c": [{"title": "x", "url": "y"}]}}))
+    assert list(App(FakePlayer(), Store(path)).playlists) == ["c"]
+
+
+# ── No gap between songs ─────────────────────────────────────────────────────
+
+def near_the_end(app):
+    app.open("a playlist")
+    app.on_mpv(("loaded", None))
+    app.streams["u1"] = (Stream("sound:u1"), time.time())
+    app.streams["u2"] = (Stream("sound:u2"), time.time())
+    app.player.props = {"time-pos": 90, "duration": 100}
+    app.line_up()
+
+
+def test_the_next_song_is_lined_up_and_taken_over(app):
+    near_the_end(app)
+    assert ("line_up", "sound:u1", {}) in app.player.calls
+    app.player.calls.clear()
+    app.on_mpv(("ended", None))
+    app.on_mpv(("loaded", None))
+    assert app.track.title == "Song 1" and not app.loading
+    assert not any(c[0] in ("load", "stop") for c in app.player.calls)
+
+
+def test_a_change_of_plan_replaces_the_lined_up_song(app):
+    near_the_end(app)
+    app.key("tab")
+    app.key("end")
+    app.key("y")
+    app.line_up()
+    app.line_up()
+    assert [c[:2] for c in app.player.calls if "line" in c[0]] == [("line_up", "sound:u1"), ("unline",), ("line_up", "sound:u2")]
+    app.on_mpv(("ended", None))
+    assert app.track.title == "Song 2"
+
+
+def test_repeating_one_song_has_no_gap_either(app):
+    near_the_end(app)
+    app.loop = "one"
+    app.streams["u0"] = (Stream("sound:u0"), time.time())
+    app.line_up()
+    app.line_up()
+    assert app.player.calls[-1][:2] == ("line_up", "sound:u0")
+    app.on_mpv(("ended", None))
+    assert app.track.title == "Song 0" and app.queue.history == []
+
+
+def test_the_end_of_a_song_is_not_cut_off(app):
+    app.open("a playlist")
+    app.on_mpv(("loaded", None))
+    app.player.calls.clear()
+    app.on_mpv(("ended", None))
+    assert app.track.title == "Song 1" and ("stop",) not in app.player.calls
+    app.key("n")
+    assert ("stop",) in app.player.calls

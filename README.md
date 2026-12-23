@@ -4,7 +4,7 @@ A music player that lives in your terminal. Search for a song, paste a link or o
 
 **[Try the demo in your browser](https://anasarfeen123.github.io/MusicalTerm/)**
 
-![MusicalTerm playing a song in Kitty, with the album cover on the left and the player on the right](docs/screenshot.png)
+![MusicalTerm playing a song in Kitty, with the album cover on the left and the player on the right](https://raw.githubusercontent.com/Anasarfeen123/MusicalTerm/main/docs/screenshot.png)
 
 ## Install
 
@@ -17,7 +17,7 @@ You need Linux or macOS (on Windows, use WSL), Python 3.10 or newer, and [mpv](h
 | Arch | `sudo pacman -S mpv` |
 | macOS | `brew install mpv` |
 
-Then install MusicalTerm. The [script](install.sh) puts it in its own folder in your home directory and needs no sudo:
+Then install MusicalTerm. The [script](https://github.com/Anasarfeen123/MusicalTerm/blob/main/install.sh) puts it in its own folder in your home directory and needs no sudo:
 
 ```sh
 curl -fsSL https://anasarfeen123.github.io/MusicalTerm/install.sh | sh
@@ -42,6 +42,7 @@ musicalterm                       # opens the search box
 musicalterm "scott joplin"        # searches
 musicalterm https://youtu.be/…    # plays a song or a playlist
 musicalterm ~/Music               # plays a folder
+musicalterm --playlist evening    # plays a playlist you saved
 musicalterm --check               # checks that everything it needs is there
 musicalterm --update              # updates yt-dlp, if songs stop loading
 ```
@@ -56,15 +57,26 @@ musicalterm --update              # updates yt-dlp, if songs stop loading
 | `Tab` | player or queue | `M` | mute |
 | `/` | filter the queue | `?` | all the keys |
 | `F` `A` | favourite, show only favourites | `Q` | quit |
-| `S` `L` | shuffle, repeat | | |
+| `S` `L` | shuffle, repeat | `G` | even volume between songs |
+
+In the queue:
+
+| Key | | Key | |
+|---|---|---|---|
+| `Enter` | play the chosen song | `X` | remove it |
+| `Y` | play it next | `U` | put back what you removed |
+| `[` `]` or `Shift` `↑` `↓` | move it up or down | `W` | save the queue as a playlist |
 
 You can also click and scroll. In Kitty, Ghostty and foot, the mouse pointer changes to show what you can click. On Linux, the keyboard's media keys work.
 
+- **Queue.** Search while something is playing and the results open beside your queue: `Enter` plays one now, `Y` plays it next. For a link, folder or playlist, `Tab` adds it to the end of the queue.
+- **Playlists.** `W` saves the queue under a name. Your playlists are listed when you press `O`; `Delete` removes one.
+- **Sound.** Songs run into each other without a gap, and every song plays at the same loudness. `G` turns the second part off.
 - **Covers.** Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the real picture. Other terminals get it in coloured blocks.
 - **Themes.** Ember, neon, rose, mono, matrix, and one that takes its colours from the cover.
 - **Lyrics.** From [LRCLIB](https://lrclib.net), which is sent the song's title and artist. For your own files, put a `.lrc` file with the same name beside the song.
 - **Equaliser.** It shows the loudness mpv measures in six bands of the music, not a random animation.
-- **What it remembers.** Volume, theme, queue, favourites and recent searches, in `~/.local/state/musicalterm/state.json`.
+- **What it remembers.** Volume, theme, queue, playlists, favourites and recent searches, in `~/.local/state/musicalterm/state.json`.
 
 ## Before you use it with YouTube
 
@@ -91,8 +103,8 @@ The website is in `site`. Its demo is recorded from the app's own drawing code b
 
 ## Licence
 
-[MIT](LICENSE) for the code. The songs, covers and photograph on the website are not part of it:
+[MIT](https://github.com/Anasarfeen123/MusicalTerm/blob/main/LICENSE) for the code. The songs, covers and photograph on the website are not part of it:
 
 - The recordings (1908 to 1911) and their printed covers are out of copyright in the United States, from Wikimedia Commons. The website's footer links to each one.
 - The photograph is from [Fortepan](https://commons.wikimedia.org/wiki/File:Hungary,_Hetes_Fortepan_85059.jpg), donated by Nagy Józsefné dr., under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
-- The fonts have their [own licences](site/fonts/LICENSES.txt).
+- The fonts have their [own licences](https://github.com/Anasarfeen123/MusicalTerm/blob/main/site/fonts/LICENSES.txt).

@@ -27,9 +27,10 @@ DANCE = [0, 1, 0, 2, 0, 3, 0, 2, 0, 1, 6, 1, 6, 5, 0, 7, 0, 4, 0, 8]
 
 KEYS = [
     ("Space", "play or pause"), ("N  B", "next, previous"), ("←  →", "back, forward 10 s"), ("↑  ↓", "volume, or move in the queue"),
-    ("O", "open a song or search"), ("Tab", "player or queue"), ("Enter", "play the chosen song"), ("/", "filter the queue"),
+    ("O", "open a song, playlist or search"), ("Tab", "player or queue"), ("Enter", "play the chosen song"), ("/", "filter the queue"),
+    ("Y", "play the chosen song next"), ("X  U", "remove a song, put it back"), ("[  ]", "move a song up or down"), ("W", "save the queue as a playlist"),
     ("F", "favourite"), ("A", "only favourites"), ("S", "shuffle"), ("L", "repeat all, one or off"),
-    ("V", "album, dancer or lyrics"), ("T", "change theme"), ("E", "equaliser"), ("I", "real picture or blocks"), ("Z", "party mode"), ("M", "mute"), ("Q", "quit"),
+    ("V", "album, dancer or lyrics"), ("T", "change theme"), ("E", "equaliser"), ("I", "real picture or blocks"), ("Z", "party mode"), ("G", "even volume between songs"), ("M", "mute"), ("Q", "quit"),
 ]
 
 
@@ -115,7 +116,7 @@ class View:
         else:
             self.player(c, x, y, pw, ph)
         self.footer(c)
-        if app.prompt:
+        if app.prompt or app.naming:
             self.ask(c)
         if app.help:
             self.keys(c)
@@ -153,8 +154,10 @@ class View:
             c.center(1, y, c.w - 2, app.message, self.p.gold, BOLD)
             return
         if app.panel == "queue":
-            keys = [("↑↓", "move", None), ("↵", "play", "enter"), ("/", "filter", "/"), ("F", "favourite", "f"), ("O", "open", "o"), ("Tab", "player", "tab"),
-                    ("A", "favourites", "a"), ("?", "keys", "?"), ("Q", "quit", "q")]
+            keys = [("↑↓", "move", None), ("↵", "play", "enter"), ("X", "remove", "x"), ("Y", "play next", "y"), ("[ ]", "reorder", None), ("O", "open", "o"), ("Tab", "player", "tab"), ("/", "filter", "/"),
+                    ("W", "save", "w"), ("F", "favourite", "f"), ("A", "favourites", "a"), ("?", "keys", "?"), ("Q", "quit", "q")]
+            if app.results is not None:
+                keys = [("↵", "play", "enter"), ("Y", "play next", "y"), ("Esc", "back to the queue", "esc"), ("O", "search again", "o"), ("/", "filter", "/"), ("↑↓", "move", None)]
         else:
             keys = [("Space", "pause" if app.track and not app.paused else "play", " "), ("N", "next", "n"), ("O", "open", "o"), ("Tab", "queue", "tab"), ("?", "keys", "?"),
                     ("V", "view", "v"), ("T", "theme", "t"), ("Q", "quit", "q"), ("S", "shuffle", "s"), ("L", "repeat", "l"), ("↑↓", "volume", None),
@@ -370,10 +373,11 @@ class View:
     def list(self, c, x, y, w, h):
         app, p = self.app, self.p
         shown = app.shown()
-        n = len(app.queue.tracks)
+        tracks, found = app.listed(), app.results is not None
+        n = len(tracks)
         line = self.glow(0.6)
         active = app.panel == "queue"
-        c.box(x, y, w, h, line if active else mix(line, (60, 60, 64), 0.6), f"Q U E U E  {len(shown)}/{n}" if len(shown) != n else f"Q U E U E  {n}")
+        c.box(x, y, w, h, line if active else mix(line, (60, 60, 64), 0.6), ("F O U N D  " if found else "Q U E U E  ") + (f"{len(shown)}/{n}" if len(shown) != n else f"{n}"))
         top, room = y + 1, h - 2
         if app.filtering or app.filter or app.only_favourites:
             text = f"/ {app.filter}{'▌' if app.filtering else ''}" if app.filtering or app.filter else "♥ only favourites"
@@ -388,8 +392,8 @@ class View:
         at = shown.index(app.cursor)
         app.scroll = max(0, min(max(at - room + 1, min(app.scroll, at)), max(0, len(shown) - room)))
         for r, i in enumerate(shown[app.scroll:app.scroll + room]):
-            track, yy = app.queue.tracks[i], top + r
-            playing, chosen = i == app.queue.current and app.track is not None, i == app.cursor and active
+            track, yy = tracks[i], top + r
+            playing, chosen = not found and i == app.queue.current and app.track is not None, i == app.cursor and active
             loved = track.url in app.favourites
             length = clock(track.duration) if track.duration else ""
             lit = app.hovering(x + 1, yy, w - 2)
@@ -410,7 +414,7 @@ class View:
         def click(_, dx, dy):
             i = shown[app.scroll + dy] if app.scroll + dy < len(shown) else None
             if i is not None:
-                app.play(i) if i == app.cursor and app.panel == "queue" else (setattr(app, "cursor", i), setattr(app, "panel", "queue"))
+                app.choose(i) if i == app.cursor and app.panel == "queue" else (setattr(app, "cursor", i), setattr(app, "panel", "queue"))
         app.zones.append((x + 1, top, w - 2, room, ("click",), click))
         app.zones.append((x, y, w, h, ("wheelup", "wheeldown"), lambda kind, *_: app.move(-3 if kind == "wheelup" else 3)))
         if len(shown) > room:  # scroll mark on the border
@@ -425,7 +429,7 @@ class View:
         app, p = self.app, self.p
         c.box(x, y, w, 3, self.glow())
         app.zones.append((x, y, w, 3, ("text",), None))
-        at = c.put(x + 2, y + 1, "♪ Play › ", self.glow(), style=BOLD)
+        at = c.put(x + 2, y + 1, "≡ Name › " if app.naming else "♪ Play › ", self.glow(), style=BOLD)
         room = x + w - 3 - at
         if app.busy:
             c.put(at, y + 1, fit(f"{SPIN[app.ticks // 2 % 4]} {app.busy}…", room), p.dim)
@@ -437,17 +441,20 @@ class View:
             c.put(end, y + 1, "▌", self.glow())
         else:
             c.put(at, y + 1, "▌", self.glow())
-            c.put(at + 1, y + 1, fit("a song, a singer, a link or a folder", room - 1), mix(p.dim, (0, 0, 0), 0.35))
+            c.put(at + 1, y + 1, fit("evening, running, focus" if app.naming else "a song, a singer, a link or a folder", room - 1), mix(p.dim, (0, 0, 0), 0.35))
 
     def options(self, c, x, y, w, rows):
         app, p = self.app, self.p
-        if app.typed or app.busy:
+        if app.busy or app.naming:
             return
-        for i, (label, action) in enumerate(app.offers()[:rows]):
-            on = i == app.choice or app.hovering(x, y + i, w)
+        offers = app.offers()
+        first = max(0, min(app.choice - rows + 1, len(offers) - rows))
+        for i, offer in enumerate(offers[first:first + rows]):
+            label = offer[0]
+            on = first + i == app.choice or app.hovering(x, y + i, w)
             c.put(x, y + i, "› " if on else "  ", self.glow(), style=BOLD)
             c.put(x + 2, y + i, fit(label, w - 2), p.white if on else p.dim, style=BOLD if on else 0)
-            app.zones.append((x, y + i, w, 1, ("click",), lambda *_, action=action: action()))
+            app.zones.append((x, y + i, w, 1, ("click",), lambda *_, offer=offer: app.take(offer)))
 
     def figure(self, c, x, y, pose, colours):
         for i, line in enumerate(DANCER[pose]):
@@ -457,7 +464,7 @@ class View:
 
     def home(self, c):
         app, p = self.app, self.p
-        offers = min(len(app.offers()), 7)
+        offers = min(len(app.offers()), 9)
         big = c.w >= BANNER_W + 4 and c.h >= 20
         stage = 4 if big and c.h >= 26 else 0  # room for the dancer, who stands on the box
         tall = (6 if big else 2) + 1 + stage + 3 + 2 + offers
@@ -483,37 +490,43 @@ class View:
             for i, line in enumerate(wrap(app.prompt_error, w - 4)[:2]):
                 c.center(x, y + 3 + i, w, line, p.status, BOLD)
         self.options(c, x + 2, y + 5, w - 4, c.h - y - 8)
-        hint = "Esc stop looking" if app.busy else "Enter play   Esc quit" if app.typed or not offers else "↑↓ choose   Enter play   Esc quit"
+        hint = "Esc stop looking" if app.busy else "↑↓ choose   Enter play   Esc quit" if offers else "Enter play   Esc quit"
         c.center(0, c.h - 1, c.w, hint, p.dim)
 
     def ask(self, c):
         """The prompt over a playing song."""
         app, p = self.app, self.p
         w = min(66, c.w - 4)
-        rows = min(5, len(app.offers())) if not app.typed and not app.busy else 0
+        rows = min(8, len(app.offers()), max(0, c.h - 9)) if not app.busy and not app.naming else 0
         h = 7 + rows + (1 if rows else 0)
         x, y = (c.w - w) // 2, max(0, (c.h - h) // 2)
         app.zones = []
         c.clear(x - 1, y, w + 2, h)
-        c.box(x, y, w, h, self.glow(), "O P E N")
+        c.box(x, y, w, h, self.glow(), "S A V E  P L A Y L I S T" if app.naming else "O P E N")
         self.field(c, x + 2, y + 1, w - 4)
         if app.prompt_error:
             c.center(x + 2, y + 4, w - 4, app.prompt_error, p.status, BOLD)
         self.options(c, x + 3, y + 5, w - 6, rows)
-        c.center(x + 2, y + h - 2, w - 4, "Esc stop looking" if app.busy else "Enter play   Esc go back", p.dim)
+        c.center(x + 2, y + h - 2, w - 4, "Esc stop looking" if app.busy else "Enter save   Esc go back" if app.naming
+                 else "Enter play   Tab add to queue   Esc go back", p.dim)
 
     def keys(self, c):
-        p = self.p
+        app, p = self.app, self.p
         two = c.w >= 84
         rows = (len(KEYS) + 1) // 2 if two else len(KEYS)
-        w, h = min(80 if two else 46, c.w - 2), min(rows + 4, c.h)
+        w, h = min(82 if two else 48, c.w), min(rows + 4, c.h)
+        room = h - 4
+        app.help_scroll = max(0, min(app.help_scroll, rows - room))
         x, y = (c.w - w) // 2, (c.h - h) // 2
-        self.app.zones = [(0, 0, c.w, c.h, ("click",), lambda *_: setattr(self.app, "help", False))]
+        app.zones = [(0, 0, c.w, c.h, ("click",), lambda *_: setattr(app, "help", False)),
+                     (0, 0, c.w, c.h, ("wheelup", "wheeldown"), lambda kind, *_: setattr(app, "help_scroll", app.help_scroll + (1 if kind == "wheeldown" else -1)))]
         c.clear(x - 1, y, w + 2, h)
         c.box(x, y, w, h, self.glow(), "K E Y S")
         for i, (key, what) in enumerate(KEYS):
-            col, row = (i // rows, i % rows) if two else (0, i)
-            if row < h - 3 + (0 if two else 1):
-                at = x + 3 + col * (w // 2 - 1)
-                c.put(at, y + 1 + row + (1 if h >= rows + 4 else 0), key, p.gold, style=BOLD)
-                c.put(at + 7, y + 1 + row + (1 if h >= rows + 4 else 0), what, p.dim, right=x + w - 1)
+            col, row = (i // rows, i % rows - app.help_scroll) if two else (0, i - app.help_scroll)
+            if 0 <= row < room:
+                at = x + 3 + col * 39
+                c.put(at, y + 2 + row, key, p.gold, style=BOLD)
+                c.put(at + 7, y + 2 + row, what, p.dim, right=x + w - 1)
+        if rows > room:
+            c.center(x + 1, y + h - 1, w - 2, " ↑↓ more ", p.gold)
