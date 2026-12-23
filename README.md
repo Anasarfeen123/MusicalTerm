@@ -1,10 +1,16 @@
+<div align="center">
+
 # MusicalTerm
 
 A music player that lives in your terminal. Search for a song, paste a link or open a folder, and it plays with the album cover, lyrics in time with the music, and a dancer who follows the beat.
 
-**[Try the demo in your browser](https://anasarfeen123.github.io/MusicalTerm/)**
+[![Try the demo](https://img.shields.io/badge/Try%20the%20demo-a84b00?style=for-the-badge)](https://anasarfeen123.github.io/MusicalTerm/)
+
+[![Tests](https://github.com/Anasarfeen123/MusicalTerm/actions/workflows/check.yml/badge.svg)](https://github.com/Anasarfeen123/MusicalTerm/actions/workflows/check.yml) [![PyPI](https://img.shields.io/pypi/v/musicalterm)](https://pypi.org/project/musicalterm/) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-59636e)](https://github.com/Anasarfeen123/MusicalTerm/blob/main/LICENSE)
 
 ![MusicalTerm playing a song in Kitty, with the album cover on the left and the player on the right](https://raw.githubusercontent.com/Anasarfeen123/MusicalTerm/main/docs/screenshot.png)
+
+</div>
 
 ## Install
 
