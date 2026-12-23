@@ -3,5 +3,5 @@ __pycache__/
 dist/
 .venv/
 .pytest_cache/
-site/demo/*-*.json
+site/demo/tape-*
 site/install.sh

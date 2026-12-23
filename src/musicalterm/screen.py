@@ -189,7 +189,7 @@ def parse_keys(data, final=True):
                         b, x, y = map(int, args[1:].split(";"))
                     except ValueError:
                         b = -1
-                    kind = {64: "wheelup", 65: "wheeldown"}.get(b) or ("click" if b == 0 and end == "M" else "drag" if b == 32 else None)
+                    kind = {64: "wheelup", 65: "wheeldown"}.get(b) or ("click" if b == 0 and end == "M" else "drag" if b == 32 else "move" if b == 35 else None)
                     if kind:
                         events.append(("mouse", kind, x - 1, y - 1))
                 else:
@@ -233,13 +233,14 @@ class Terminal:
             t in term for t in ("kitty", "alacritty", "ghostty", "foot", "direct", "wezterm"))
         self.shown, self.pending = None, b""
         self.pictures, self.cell = None, (10, 20)
+        self.shape = ""
 
     def __enter__(self):
         import termios
         import tty
         self.saved = termios.tcgetattr(self.fd)
         tty.setraw(self.fd)
-        self.out.write("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b]2;MusicalTerm\x07")
+        self.out.write("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b]2;MusicalTerm\x07")
         self.out.flush()
         self.ask()
         self.old_winch = signal.signal(signal.SIGWINCH, lambda *_: setattr(self, "shown", None))
@@ -259,7 +260,7 @@ class Terminal:
     def __exit__(self, *_):
         import termios
         signal.signal(signal.SIGWINCH, self.old_winch)
-        self.out.write(pictures.hide(self.pictures) + "\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l")
+        self.out.write(pictures.hide(self.pictures) + "\x1b]22;\x1b\\\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l")
         self.out.flush()
         termios.tcsetattr(self.fd, termios.TCSAFLUSH, self.saved)
 
@@ -280,6 +281,13 @@ class Terminal:
         self.shown = canvas
         if data:
             self.out.write("\x1b[?2026h" + data + "\x1b[?2026l")
+            self.out.flush()
+
+    def pointer(self, shape):
+        """Change the mouse pointer. Kitty, Ghostty, foot and some others do it; the rest ignore the request."""
+        if shape != self.shape:
+            self.shape = shape
+            self.out.write(f"\x1b]22;{shape}\x1b\\")
             self.out.flush()
 
     def keys(self, wait):

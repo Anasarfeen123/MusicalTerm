@@ -29,39 +29,57 @@
 
 <main>
 <section class="player" aria-label="Demo">
-  <div class="screen" id="screen" tabindex="0" role="group" aria-label="Recording of MusicalTerm playing the song Rush Hour. Space plays or pauses, V changes the view, T changes the theme, Z turns on party mode.">
+  <div class="screen" id="screen" tabindex="0" role="group" aria-label="Recording of MusicalTerm playing a song. Space plays or pauses, V changes the view, T changes the theme, Z turns on party mode.">
     <canvas id="canvas" aria-hidden="true"></canvas>
     <button type="button" id="start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Play the demo</button>
   </div>
   <div class="controls">
-    <button type="button" id="play" aria-pressed="false">Play</button>
-    <div class="set" role="group" aria-label="View" id="views">
+    <button type="button" id="play">Play</button>
+    <div class="set" role="group" aria-label="View">
       <button type="button" data-view="album">Album</button><button type="button" data-view="dancer">Dancer</button><button type="button" data-view="lyrics">Lyrics</button><button type="button" data-view="party">Party</button>
     </div>
-    <div class="set themes" role="group" aria-label="Theme" id="themes">
+    <div class="set" role="group" aria-label="Theme">
       <button type="button" data-theme="ember">Ember</button><button type="button" data-theme="neon">Neon</button><button type="button" data-theme="rose">Rose</button><button type="button" data-theme="mono">Mono</button><button type="button" data-theme="matrix">Matrix</button><button type="button" data-theme="album">From the cover</button>
     </div>
   </div>
-  <p class="note" id="note">This is a recording of the real player, so it needs no install. The bars show what mpv measured in the song.</p>
-  <audio id="audio" src="demo/song.mp3" preload="none" loop></audio>
-</section>
-
-<section class="what">
-  <h2>What it plays</h2>
-  <div class="cols">
-    <p>Type a song or singer and pick from the results. Paste a YouTube link to a song or a whole playlist. Or point it at a folder of your own music, and it reads the titles, covers and <code>.lrc</code> lyrics stored there.</p>
-    <p>Close it, and next time it offers to carry on with the same queue. Your volume, theme, favourites and recent searches are kept too, in one file on your computer.</p>
+  <div class="songs" role="group" aria-label="Song">
+    <button type="button" data-song="ball"><img src="img/ball.jpg" width="420" height="548" alt=""><span><b>Take Me Out to the Ball Game</b> Edward Meeker, 1908</span></button>
+    <button type="button" data-song="moon"><img src="img/moon.jpg" width="420" height="531" alt=""><span><b>Shine On, Harvest Moon</b> Ada Jones and Billy Murray, 1909</span></button>
+    <button type="button" data-song="alex"><img src="img/alex.jpg" width="420" height="538" alt=""><span><b>Alexander’s Ragtime Band</b> Billy Murray, 1911</span></button>
   </div>
-  <figure>
-    <img src="img/home.png" width="1000" height="580" alt="The opening screen: the MusicalTerm banner, a stick figure dancing on top of the search box, and a list with the last queue, favourites and recent searches." loading="lazy">
-  </figure>
+  <p class="note" id="note">These are recordings of the real player, so you can try it here without installing. The bars show the sound mpv measured. There is hardly any bass because these songs were recorded through a horn, before studios had microphones.</p>
+  <audio id="audio" preload="none" loop></audio>
 </section>
 
-<section class="what">
+<section class="listen">
+  <figure>
+    <img src="img/listener.jpg" srcset="img/listener-small.jpg 900w, img/listener.jpg 1920w" sizes="100vw" width="1920" height="1212" alt="Black and white photograph of a young man in a tweed coat, wearing headphones wired to a wooden radio set with a large black horn loudspeaker." loading="lazy">
+    <figcaption>Listening to the radio in Hetes, Hungary, in 1926. Photo: <a href="https://commons.wikimedia.org/wiki/File:Hungary,_Hetes_Fortepan_85059.jpg">Fortepan / Nagy Józsefné dr.</a></figcaption>
+  </figure>
+  <div class="text">
+    <h2>Search, paste a link, or play your own files</h2>
+    <div class="cols">
+      <p>Type a song or singer and pick from the results. Paste a YouTube link to a song or a whole playlist. Or point it at a folder of your own music, and it reads the titles, covers and <code>.lrc</code> lyrics stored there.</p>
+      <p>Close it, and next time it offers to carry on with the same queue. Your volume, theme, favourites and recent searches are kept too, in one file on your computer.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What it looks like</h2>
+  <div class="shots">
+    <figure><img src="img/search.webp" width="1000" height="758" alt="The opening screen: the MusicalTerm banner, a stick figure dancing on the search box, and a list with the last queue, favourites and recent searches." loading="lazy"><figcaption>It opens on a search box, with your last queue and searches under it.</figcaption></figure>
+    <figure><img src="img/results.webp" width="1000" height="758" alt="A list of search results for Scott Joplin in green, with titles, artists and lengths." loading="lazy"><figcaption>Search results become your queue. Filter it, mark favourites, or click a song. This is the matrix theme.</figcaption></figure>
+    <figure><img src="img/lyrics.webp" width="1000" height="758" alt="Lyrics of Shine On, Harvest Moon, with the line being sung in bold." loading="lazy"><figcaption>Lyrics move with the song.</figcaption></figure>
+    <figure><img src="img/party.webp" width="1000" height="758" alt="Three stick figures dancing under coloured shapes, above rainbow equaliser bars." loading="lazy"><figcaption>Party mode brings two more dancers.</figcaption></figure>
+  </div>
+</section>
+
+<section>
   <h2>Real covers, or blocks</h2>
   <div class="pair">
-    <figure><img src="img/cover-real.png" width="660" height="690" alt="The album panel showing the cover as a sharp picture." loading="lazy"><figcaption>Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the picture itself.</figcaption></figure>
-    <figure><img src="img/cover-blocks.png" width="660" height="690" alt="The same panel with the cover drawn in coloured blocks." loading="lazy"><figcaption>Everywhere else it is drawn in blocks. Press I if you like that better anyway.</figcaption></figure>
+    <figure><img src="img/cover-real.webp" width="896" height="918" alt="The album panel showing the printed cover of Shine On, Harvest Moon as a sharp picture." loading="lazy"><figcaption>Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the picture itself.</figcaption></figure>
+    <figure><img src="img/cover-blocks.webp" width="896" height="918" alt="The same cover drawn in coloured blocks." loading="lazy"><figcaption>Everywhere else it is drawn in blocks. Press I if you like that better anyway.</figcaption></figure>
   </div>
 </section>
 
@@ -107,7 +125,7 @@
     <div><dt>V</dt><dd>Album, dancer or lyrics</dd></div><div><dt>T</dt><dd>Change theme</dd></div><div><dt>I</dt><dd>Real picture or blocks</dd></div>
     <div><dt>E</dt><dd>Equaliser</dd></div><div><dt>Z</dt><dd>Party mode</dd></div><div><dt>?</dt><dd>All the keys</dd></div>
   </dl>
-  <p class="small">The mouse works too, and on Linux so do your keyboard's media keys.</p>
+  <p class="small">You can also click and scroll. In Kitty, Ghostty and foot the pointer changes to show what you can click. On Linux, your keyboard's media keys work.</p>
 </section>
 
 <section>
@@ -121,7 +139,14 @@
 
 <footer>
   <p>Made by <a href="https://github.com/Anasarfeen123">Anas Arfeen</a>. Free under the MIT licence. <a href="https://github.com/Anasarfeen123/MusicalTerm">Source on GitHub</a></p>
-  <p>The demo song is “Rush Hour” from <a href="https://anasarfeen123.github.io/os-plays/">OS Plays</a>.</p>
+  <details>
+    <summary>Where the songs and pictures come from</summary>
+    <p>The recordings and their printed covers are out of copyright in the United States and come from Wikimedia Commons:
+      “Take Me Out to the Ball Game” (<a href="https://commons.wikimedia.org/wiki/File:MeekerBallGame.ogg">recording</a>, <a href="https://commons.wikimedia.org/wiki/File:3077_take_me_out_to_the_ball_game_LOC.jpg">cover</a>),
+      “Shine On, Harvest Moon” (<a href="https://commons.wikimedia.org/wiki/File:Ada_Jones_and_Billy_Murray_-_Shine_On,_Harvest_Moon.ogg">recording</a>, <a href="https://commons.wikimedia.org/wiki/File:Shine_on,_harvest_moon_-_DPLA_-_a1b776b6500121291317e92f548f6702_(page_1).jpg">cover</a>),
+      “Alexander’s Ragtime Band” (<a href="https://commons.wikimedia.org/wiki/File:Alexander%27s_Ragtime_Band_-_Billy_Murray.ogg">recording</a>, <a href="https://commons.wikimedia.org/wiki/File:Alexander%27s_Ragtime_Band_1.jpeg">cover</a>). The demo plays part of each.</p>
+    <p>The 1926 photograph is by <a href="https://fortepan.hu">Fortepan</a>, donated by Nagy Józsefné dr., under <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>, made smaller. The screenshots show MusicalTerm running in Kitty.</p>
+  </details>
 </footer>
 <script src="player.js"></script>
 </body>

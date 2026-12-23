@@ -168,8 +168,9 @@ class View:
         x = (c.w - used) // 2
         for name, what, key in fits:
             start = x
+            lit = key and app.hovering(x, y, text_width(name) + 1 + len(what))
             x = c.put(x, y, name, self.glow(), style=BOLD)
-            x = c.put(x + 1, y, what, self.p.dim)
+            x = c.put(x + 1, y, what, self.p.white if lit else self.p.dim)
             if key:
                 app.zones.append((start, y, x - start, 1, ("click",), lambda *_, key=key: app.command(key)))
             x += 3
@@ -203,7 +204,8 @@ class View:
                                        (app.muted, "✕ MUTED" if app.muted else "", p.status, "m"), (app.party, "★ PARTY" if app.party else "", p.gold, "z")):
             if label and at + len(label) <= end:
                 app.zones.append((at, y + 4, len(label), 1, ("click",), lambda *_, key=key: app.command(key)))
-                at = c.put(at, y + 4, label, colour if on else mix(p.dim, (0, 0, 0), 0.4), style=BOLD if on else 0) + 3
+                lit = app.hovering(at, y + 4, len(label))
+                at = c.put(at, y + 4, label, p.white if lit else colour if on else mix(p.dim, (0, 0, 0), 0.4), style=BOLD if on else 0) + 3
         c.rule(x, y + 5, w, line)
 
         if not track and app.trouble:
@@ -317,7 +319,7 @@ class View:
         glyphs = "★✦◆✿♫▲" if app.party else "♪♫♩♬"
         for j in range(9 if app.party else 6):
             rise = (app.ticks * (0.12 + j * 0.013) + j * 5.7) % (floor - y)
-            fx = x + w / 2 + math.sin(j * 2.1 + app.ticks * 0.03) * (w / 2 - 3)
+            fx = x + 3 + (0.1 + j * 0.618) % 1 * (w - 7) + math.sin(j * 2.1 + app.ticks * 0.06) * 2
             fade = min(1.0, rise / 3, (floor - y - rise) / 4)
             c.put(int(fx), int(floor - 1 - rise), glyphs[j % len(glyphs)], mix((40, 40, 44), rainbow(j / 9 + self.now * 0.06) if app.party else (glow if j % 2 else p.dim), fade))
         still = app.track is None or app.paused
@@ -390,10 +392,11 @@ class View:
             playing, chosen = i == app.queue.current and app.track is not None, i == app.cursor and active
             loved = track.url in app.favourites
             length = clock(track.duration) if track.duration else ""
-            bg = mix(self.glow(0.6), (0, 0, 0), 0.72) if chosen else None
-            if chosen:
+            lit = app.hovering(x + 1, yy, w - 2)
+            bg = mix(self.glow(0.6), (0, 0, 0), 0.72 if chosen else 0.86) if chosen or lit else None
+            if bg:
                 c.put(x + 1, yy, " " * (w - 2), None, bg)
-            colour = self.glow(0.6) if playing else p.white if chosen else p.dim
+            colour = self.glow(0.6) if playing else p.white if chosen or lit else p.dim
             c.put(x + 2, yy, ("▶" if not app.paused else "⏸") if playing else f"{i + 1:3}", colour if playing else p.dim, bg, BOLD if playing else 0)
             c.put(x + 6, yy, "♥" if loved else " ", p.gold, bg)
             room_for = w - 10 - (len(length) + 1 if length else 0)
@@ -421,6 +424,7 @@ class View:
     def field(self, c, x, y, w):
         app, p = self.app, self.p
         c.box(x, y, w, 3, self.glow())
+        app.zones.append((x, y, w, 3, ("text",), None))
         at = c.put(x + 2, y + 1, "♪ Play › ", self.glow(), style=BOLD)
         room = x + w - 3 - at
         if app.busy:
@@ -440,7 +444,7 @@ class View:
         if app.typed or app.busy:
             return
         for i, (label, action) in enumerate(app.offers()[:rows]):
-            on = i == app.choice
+            on = i == app.choice or app.hovering(x, y + i, w)
             c.put(x, y + i, "› " if on else "  ", self.glow(), style=BOLD)
             c.put(x + 2, y + i, fit(label, w - 2), p.white if on else p.dim, style=BOLD if on else 0)
             app.zones.append((x, y + i, w, 1, ("click",), lambda *_, action=action: action()))

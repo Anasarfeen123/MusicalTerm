@@ -1,15 +1,16 @@
 // Plays recordings of the real app: the text it sent to a terminal, frame by frame, in time with the song.
 const $ = id => document.getElementById(id);
 const canvas = $("canvas"), ctx = canvas.getContext("2d", { alpha: false }), audio = $("audio"), screenBox = $("screen");
-const narrow = matchMedia("(max-width: 720px)"), BG = "#101013", POSTER = 13.2;
+const narrow = matchMedia("(max-width: 720px)"), BG = "#101013", POSTER = 9.4;
 const VIEWS = ["album", "dancer", "lyrics", "party"], THEMES = ["ember", "neon", "rose", "mono", "matrix", "album"];
-const state = { view: "album", theme: "ember", tape: null, frame: -1 };
-const tapes = new Map(), cover = new Image();
+const SONGS = ["ball", "moon", "alex"];
+const state = { song: "ball", view: "album", theme: "ember", tape: null, frame: -1 };
+const tapes = new Map(), covers = {};
 let cells = [], cw = 10, ch = 20, ask = 0;
 
 function load(name) {
   if (!tapes.has(name)) {
-    const tape = fetch(`demo/${name}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    const tape = fetch(`demo/tape-${name}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
     tape.catch(() => tapes.delete(name));
     tapes.set(name, tape);
   }
@@ -24,11 +25,19 @@ async function choose() {
     b.setAttribute("aria-pressed", !party && b.dataset.theme === state.theme);
     b.disabled = party;
   }
-  const name = (narrow.matches ? "tall-" : "wide-") + (party ? "party" : `${state.view}-${state.theme}`);
+  for (const b of document.querySelectorAll("[data-song]")) b.setAttribute("aria-pressed", b.dataset.song === state.song);
+  if (!covers[state.song]) {
+    covers[state.song] = new Image();
+    covers[state.song].onload = size;
+    covers[state.song].src = `demo/tape-${state.song}.jpg`;
+  }
+  const name = (narrow.matches ? "tall-" : "wide-") + state.song + "-" + (party ? "party" : `${state.view}-${state.theme}`);
   try {
     const tape = await load(name);
     if (mine !== ask) return;
     state.tape = tape;
+    const root = document.documentElement.style;
+    state.theme === "album" ? root.setProperty("--sleeve", `rgb(${tape.tint})`) : root.removeProperty("--sleeve");
     size();
   } catch {
     if (mine === ask) $("note").textContent = "The demo couldn't be loaded. Check your connection and reload the page.";
@@ -55,13 +64,13 @@ function rewind() {
 function draw() {
   const tape = state.tape;
   if (!tape) return;
-  const time = audio.currentTime || (screenBox.classList.contains("playing") ? 0 : POSTER);
+  const cover = covers[state.song], time = audio.currentTime || (screenBox.classList.contains("playing") ? 0 : POSTER);
   const goal = Math.min(tape.frames.length - 1, Math.floor(time * tape.fps));
   if (goal < state.frame) rewind();
   const touched = new Set();
   while (state.frame < goal) read(tape.frames[++state.frame], touched);
   for (const i of touched) paint(i);
-  if (tape.picture && touched.size && cover.complete && cover.naturalWidth) picture(touched);
+  if (tape.picture && touched.size && cover.complete && cover.naturalWidth) picture(cover, touched);
 }
 
 // Follow the terminal codes the app uses: move, colour, clear, and text.
@@ -133,7 +142,7 @@ function paint(i) {
   }
 }
 
-function picture(touched) {
+function picture(cover, touched) {
   const [x, y, cols, rows] = state.tape.picture, w = state.tape.w;
   for (const i of touched) {
     const cx = i % w, cy = Math.floor(i / w);
@@ -149,6 +158,17 @@ function loop() {
   if (!audio.paused) requestAnimationFrame(loop);
 }
 
+function pick(song) {
+  const sing = !audio.paused || state.song === song;
+  if (state.song !== song) {
+    state.song = song;
+    audio.src = `demo/${song}.mp3`;
+    rewind();
+    choose();
+  }
+  if (sing && audio.paused) toggle();
+}
+
 async function toggle() {
   if (audio.paused) {
     screenBox.classList.add("playing");
@@ -160,6 +180,7 @@ audio.addEventListener("pause", () => { $("play").textContent = "Play"; });
 
 $("play").addEventListener("click", toggle);
 screenBox.addEventListener("click", toggle);
+document.querySelectorAll("[data-song]").forEach(b => b.addEventListener("click", () => pick(b.dataset.song)));
 document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => { state.view = b.dataset.view; choose(); }));
 document.querySelectorAll("button[data-theme]").forEach(b => b.addEventListener("click", () => { state.theme = b.dataset.theme; choose(); }));
 screenBox.addEventListener("keydown", e => {
@@ -184,7 +205,6 @@ document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click"
 narrow.addEventListener("change", choose);
 let resize;
 addEventListener("resize", () => { clearTimeout(resize); resize = setTimeout(size, 150); });
-cover.onload = size;
-cover.src = "demo/cover.jpg";
+audio.src = "demo/ball.mp3";
 Promise.all(["450 16px JBMono", "700 16px JBMono"].map(f => document.fonts.load(f))).catch(() => {}).then(size);
 choose();

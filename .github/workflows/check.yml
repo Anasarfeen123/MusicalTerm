@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install .
-      - run: python tools/record_demo.py site/demo/song.mp3 --levels site/demo/levels.json
+      - run: python tools/record_demo.py
       - run: cp install.sh site/install.sh
       - uses: actions/upload-pages-artifact@v3
         with:

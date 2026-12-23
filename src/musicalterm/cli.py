@@ -65,13 +65,17 @@ def run(app, terminal, view):
         app.pump()
         app.tick()
         terminal.show(view.draw(*terminal.size()))
+        terminal.pointer(app.pointer())
         moving = app.party or (app.prompt and not app.queue.tracks) or app.busy or app.loading or (app.track and not app.paused)
         due = max(due + (1 / 15 if moving else 1 / 5), monotonic())
         while not app.done and (left := due - monotonic()) > 0:
             events = terminal.keys(left)
+            before = app.under(*app.hover, ("click",)), app.hover[1]
             for event in events:
                 app.key(event)
-            if events:
+            terminal.pointer(app.pointer())
+            # A mouse that only moves within the same thing changes nothing on screen.
+            if events and (any(e[:2] != ("mouse", "move") for e in events) or before != (app.under(*app.hover, ("click",)), app.hover[1])):
                 app.pump()
                 break
 

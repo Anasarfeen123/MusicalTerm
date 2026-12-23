@@ -76,6 +76,26 @@ def test_clicks(app):
     assert app.player.calls[-1][0] == "seek" and 45 <= app.player.calls[-1][1] <= 55
 
 
+def test_the_pointer_says_what_a_click_would_do(app):
+    view = View(app)
+
+    def over(kinds):
+        x, y, w, h, _, _ = next(z for z in app.zones if z[4] == kinds)
+        app.key(("mouse", "move", x + w // 2, y + h // 2))
+        return app.pointer()
+    view.draw(100, 30)
+    assert over(("text",)) == "text"
+    app.busy = "looking"
+    assert app.pointer() == "progress"
+    app.busy = ""
+    play(app)
+    view.draw(100, 30)
+    assert over(("click",)) == "pointer" and over(("click", "drag")) == "ew-resize"
+    app.key(("mouse", "move", 50, 7))
+    assert app.pointer() == "default"
+    assert parse_keys(b"\x1b[<35;3;4M")[0] == [("mouse", "move", 2, 3)]
+
+
 def test_song_titles_cannot_control_the_terminal():
     assert clean("a\x1b]2;bad\x07\nb\u202e") == "a ]2;bad b"
     assert text_width(fit("日本語" * 9, 10)) <= 10

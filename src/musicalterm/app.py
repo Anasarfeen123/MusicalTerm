@@ -91,6 +91,7 @@ class App:
         self.levels, self.beat, self.step = [0.0] * len(BANDS), 0.0, 0
         self.ticks, self.last_beat = 0, 0
         self.zones = []           # clickable areas from the last drawing
+        self.hover = (-1, -1)     # the cell under the mouse
         self.changed = None       # tells the desktop about a new song or state
         self.retried, self.early = False, 0
         self.trouble = ""         # why the music stopped
@@ -550,7 +551,27 @@ class App:
             shown = self.shown()
             self.cursor = shown[0] if shown and self.cursor not in shown else self.cursor
 
+    def under(self, x, y, kinds):
+        """The clickable area at a cell."""
+        for zone in reversed(self.zones):
+            if zone[4][0] in kinds and zone[0] <= x < zone[0] + zone[2] and zone[1] <= y < zone[1] + zone[3]:
+                return zone
+        return None
+
+    def hovering(self, x, y, w, h=1):
+        return x <= self.hover[0] < x + w and y <= self.hover[1] < y + h
+
+    def pointer(self):
+        """The mouse pointer that says what a click here would do."""
+        zone = self.under(*self.hover, ("click", "text"))
+        if self.busy and (self.prompt or zone is None):
+            return "progress"
+        if zone is None:
+            return "default"
+        return "text" if zone[4][0] == "text" else "ew-resize" if "drag" in zone[4] else "pointer"
+
     def mouse(self, kind, x, y):
+        self.hover = (x, y)
         for zx, zy, zw, zh, kinds, action in reversed(self.zones):
             if kind in kinds and zx <= x < zx + zw and zy <= y < zy + zh:
                 action(kind, x - zx, y - zy)

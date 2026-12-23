@@ -58,7 +58,7 @@ musicalterm --update              # updates yt-dlp, if songs stop loading
 | `F` `A` | favourite, show only favourites | `Q` | quit |
 | `S` `L` | shuffle, repeat | | |
 
-You can also click and scroll, and on Linux the keyboard's media keys work.
+You can also click and scroll. In Kitty, Ghostty and foot, the mouse pointer changes to show what you can click. On Linux, the keyboard's media keys work.
 
 - **Covers.** Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the real picture. Other terminals get it in coloured blocks.
 - **Themes.** Ember, neon, rose, mono, matrix, and one that takes its colours from the cover.
@@ -87,8 +87,12 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 | `sources.py`, `lyrics.py` | finds songs, covers and lyrics |
 | `mpris.py`, `store.py` | media keys, and what it remembers |
 
-The website is in `site`. Its demo is recorded from the app's own drawing code by `tools/record_demo.py` each time the site is published.
+The website is in `site`. Its demo is recorded from the app's own drawing code by `tools/record_demo.py` each time the site is published. The songs in it are listed in `site/demo/songs.json`.
 
 ## Licence
 
-[MIT](LICENSE). The demo song, "Rush Hour", is from [OS Plays](https://github.com/Anasarfeen123/os-plays). The website's fonts have their [own licences](site/fonts/LICENSES.txt).
+[MIT](LICENSE) for the code. The songs, covers and photograph on the website are not part of it:
+
+- The recordings (1908 to 1911) and their printed covers are out of copyright in the United States, from Wikimedia Commons. The website's footer links to each one.
+- The photograph is from [Fortepan](https://commons.wikimedia.org/wiki/File:Hungary,_Hetes_Fortepan_85059.jpg), donated by Nagy Józsefné dr., under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+- The fonts have their [own licences](site/fonts/LICENSES.txt).
