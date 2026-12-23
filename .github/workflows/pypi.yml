@@ -1,6 +1,6 @@
 # Puts a release on PyPI, so `pipx install musicalterm` works.
 # PyPI trusts this workflow by name (pypi.org > Publishing), so there is no password or token here.
-# It does nothing until the repository variable PYPI is set to "on".
+# It runs for every release, as long as the repository variable PYPI is "on".
 name: Publish to PyPI
 on:
   release:

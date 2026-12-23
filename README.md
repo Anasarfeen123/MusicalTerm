@@ -26,10 +26,10 @@ curl -fsSL https://anasarfeen123.github.io/MusicalTerm/install.sh | sh
 Or, with pipx:
 
 ```sh
-pipx install git+https://github.com/Anasarfeen123/MusicalTerm
+pipx install musicalterm
 ```
 
-To remove it, use `pipx uninstall musicalterm`, or for the script:
+To get a new version, use `pipx upgrade musicalterm`, or run the script again. To remove it, use `pipx uninstall musicalterm`, or for the script:
 
 ```sh
 curl -fsSL https://anasarfeen123.github.io/MusicalTerm/install.sh | sh -s -- --uninstall
