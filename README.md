@@ -74,7 +74,7 @@ You can also click and scroll. In Kitty, Ghostty and foot, the mouse pointer cha
 - **Sound.** Songs run into each other without a gap, and every song plays at the same loudness. `G` turns the second part off.
 - **Covers.** Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the real picture. Other terminals get it in coloured blocks.
 - **Themes.** Ember, neon, rose, mono, matrix, and one that takes its colours from the cover.
-- **Lyrics.** From [LRCLIB](https://lrclib.net), which is sent the song's title and artist. For your own files, put a `.lrc` file with the same name beside the song.
+- **Lyrics.** Each line fills with colour as it is sung, and a click on a line jumps to it. In Kitty (0.40 or newer) the line being sung is twice as large; other terminals show it in bold. Only the start of a line is known, so the pace within it is a guess. They come from [LRCLIB](https://lrclib.net), which is sent the song's title and artist. For your own files, put a `.lrc` file with the same name beside the song.
 - **Equaliser.** It shows the loudness mpv measures in six bands of the music, not a random animation.
 - **What it remembers.** Volume, theme, queue, playlists, favourites and recent searches, in `~/.local/state/musicalterm/state.json`.
 
@@ -96,6 +96,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 | `view.py`, `themes.py`, `art.py` | how it looks |
 | `screen.py`, `pictures.py` | drawing in the terminal, and reading keys |
 | `mpv.py` | plays and measures the sound |
+| `stage.py` | the dancer and the party |
 | `sources.py`, `lyrics.py` | finds songs, covers and lyrics |
 | `mpris.py`, `store.py` | media keys, and what it remembers |
 

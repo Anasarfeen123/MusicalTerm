@@ -344,3 +344,12 @@ def test_the_end_of_a_song_is_not_cut_off(app):
     assert app.track.title == "Song 1" and ("stop",) not in app.player.calls
     app.key("n")
     assert ("stop",) in app.player.calls
+
+
+def test_party_opens_its_stage_and_goes_back(app):
+    app.open("a playlist")
+    app.view = "lyrics"
+    app.key("z")
+    assert app.party and app.view == "dancer"
+    app.key("z")
+    assert not app.party and app.view == "lyrics"

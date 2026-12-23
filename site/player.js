@@ -95,6 +95,14 @@ function read(text, touched) {
       }
       continue;
     }
+    if (text.startsWith("\x1b]66;s=2;", i)) {  // a letter of double size, over a block of four cells
+      const end = text.indexOf("\x07", i);
+      for (const k of [1, w, w + 1]) cells[at + k] = { part: true };
+      cells[at] = { c: text.slice(i + 9, end), big: true, ...look };
+      touched.add(at);
+      i = end + 1;
+      continue;
+    }
     const c = String.fromCodePoint(text.codePointAt(i));
     i += c.length;
     cells[at] = c === " " && !look.bg ? null : { c, ...look };
@@ -105,14 +113,16 @@ function read(text, touched) {
 const LEFT = "▏▎▍▌▋▊▉█", UP = "▁▂▃▄▅▆▇█";
 function paint(i) {
   const w = state.tape.w, x = i % w * cw, y = Math.floor(i / w) * ch, cell = cells[i];
+  if (cell?.part) return;
   ctx.fillStyle = cell?.bg || BG;
-  ctx.fillRect(x, y, cw, ch);
+  ctx.fillRect(x, y, cell?.big ? cw * 2 : cw, cell?.big ? ch * 2 : ch);
   if (!cell) return;
   const { c } = cell, line = Math.max(1, Math.round(cw / 6)), mx = x + Math.floor((cw - line) / 2), my = y + Math.floor((ch - line) / 2);
   ctx.fillStyle = ctx.strokeStyle = cell.fg || "#ddd";
   let n;
   if ((n = UP.indexOf(c)) >= 0) { const t = Math.round(ch * (n + 1) / 8); ctx.fillRect(x, y + ch - t, cw, t); }
   else if ((n = LEFT.indexOf(c)) >= 0) ctx.fillRect(x, y, Math.round(cw * (n + 1) / 8), ch);
+  else if (c === "▀") ctx.fillRect(x, y, cw, ch / 2);
   else if (c === "░") ctx.fillRect(x, y, cw, ch);
   else if (c === "━") ctx.fillRect(x, my, cw, line);
   else if ("┃┣┫".includes(c)) {
@@ -130,14 +140,15 @@ function paint(i) {
   } else if (c === "▰" || c === "▱") {
     ctx.fillRect(x, y + ch * .36, cw - Math.max(1, cw * .2), ch * .28);
   } else {
+    const k = cell.big ? 2 : 1;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(x, y, cw, ch);
+    ctx.rect(x, y, cw * k, ch * k);
     ctx.clip();
-    ctx.font = `${cell.italic ? "italic " : ""}${cell.bold ? 700 : 450} ${ch * .8}px JBMono, "DejaVu Sans Mono", "Noto Sans Symbols 2", "Segoe UI Symbol", "Apple Symbols", monospace`;
+    ctx.font = `${cell.italic ? "italic " : ""}${cell.bold ? 700 : 450} ${ch * .8 * k}px JBMono, "DejaVu Sans Mono", "Noto Sans Symbols 2", "Segoe UI Symbol", "Apple Symbols", monospace`;
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(c + "\ufe0e", x + cw / 2, y + ch * .76, cw * 1.15);
+    ctx.fillText(c + "\ufe0e", x + cw * k / 2, y + ch * k * .76, cw * k * 1.15);
     ctx.restore();
   }
 }

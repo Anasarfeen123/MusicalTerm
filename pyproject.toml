@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "musicalterm"
-version = "2.2.0"
+version = "2.3.0"
 description = "A music player that lives in your terminal, with album art, synced lyrics and a dancer."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -57,6 +57,18 @@ def current(lines, position):
     return bisect_right([t for t, _ in lines], position + LEAD) - 1
 
 
+def progress(lines, i, position):
+    """How much of line `i` has been sung, 0 to 1. Only the start of a line is known, so its end is a guess from its length."""
+    if i < 0:
+        return 0.0
+    start, text = lines[i]
+    after = lines[i + 1][0] if i + 1 < len(lines) else start + 6
+    length = after - start
+    if text:
+        length = min(length * 0.92, 1.5 + len(text) * 0.16)
+    return max(0.0, min(1.0, (position + LEAD - start) / length)) if length > 0 else 1.0
+
+
 _NOISE = re.compile(r"\s*[\(\[][^)\]]*\b(official|lyrics?|audio|video|visuali[sz]er|remaster(ed)?|hd|hq|4k|mv|m/v|explicit)\b[^)\]]*[\)\]]", re.I)
 
 

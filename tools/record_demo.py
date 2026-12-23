@@ -70,7 +70,7 @@ def record(number, name, theme, label):
     app.cover = art.open_cover((OUT / f"{song['id']}.jpg").read_bytes())
     app.tint = art.tint(app.cover)
     app.lyrics = lyrics.parse((OUT / f"{song['id']}.lrc").read_text("utf-8"))
-    eye = view.View(app, "kitty", (10, 20))
+    eye = view.View(app, "kitty", (10, 20), True)
     frames, old, picture = [], None, None
     for i in range(int(song["length"] * FPS)):
         clock[0] = i / FPS

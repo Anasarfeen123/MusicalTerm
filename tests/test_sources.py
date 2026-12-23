@@ -76,6 +76,15 @@ def test_song_names_from_video_titles():
     assert lyrics.guess("Hello (Live)", "AdeleVEVO") == ("Hello (Live)", "Adele")
 
 
+def test_how_much_of_a_line_is_sung():
+    lines = [(0, "a line of words"), (4, ""), (10, "end"), (60, "x")]
+    assert lyrics.progress(lines, -1, 0) == 0
+    assert 0.4 < lyrics.progress(lines, 0, 1.6) < 0.6 and lyrics.progress(lines, 0, 3.9) == 1
+    assert 0.4 < lyrics.progress(lines, 1, 6.7) < 0.6
+    assert lyrics.progress(lines, 2, 20) == 1  # a long break after it doesn't slow the line down
+    assert lyrics.progress([(5, "a"), (5, "b")], 0, 5) == 1
+
+
 def test_lyrics_of_another_version_lose_their_timing():
     results = [{"duration": 300, "syncedLyrics": "[00:01.00]x", "plainLyrics": "x"}]
     assert lyrics._best(results, 200) == "x" and lyrics._best(results, 301) == "[00:01.00]x" and lyrics._best([], 1) is None

@@ -1,3 +1,5 @@
+import random
+import re
 import pyte
 import pytest
 from conftest import tracks
@@ -5,7 +7,7 @@ from PIL import Image
 
 from musicalterm import art, pictures
 from musicalterm.app import Queue
-from musicalterm.screen import Canvas, clean, encode, fit, parse_keys, text_width
+from musicalterm.screen import BIG, Canvas, clean, encode, fit, parse_keys, text_width
 from musicalterm.themes import NAMES
 from musicalterm.view import MIN_H, MIN_W, View
 
@@ -26,7 +28,7 @@ SIZES = [(48, 44), (70, 34), (MIN_W, MIN_H), (60, 20), (80, 24), (81, 31), (100,
 @pytest.mark.parametrize("theme", NAMES)
 def test_every_screen_draws_at_every_size(app, size, theme):
     app.theme = theme
-    view = View(app)
+    view = View(app, big=theme in NAMES[::2])
     view.draw(*size)
     play(app)
     app.lyrics = [(0, "one"), (29, "two " * 60), (90, "")]
@@ -36,7 +38,7 @@ def test_every_screen_draws_at_every_size(app, size, theme):
         for _ in range(3):
             app.tick()
             c = view.draw(*size)
-        assert all(text_width("".join(cell[0] for cell in c.cells[y * c.w:(y + 1) * c.w])) == c.w for y in range(c.h))
+        assert all(text_width("".join(cell[0] or " " if cell[3] & BIG else cell[0] for cell in c.cells[y * c.w:(y + 1) * c.w])) == c.w for y in range(c.h))
     app.help = True
     view.draw(*size)
     app.help, app.prompt = False, True
@@ -170,3 +172,80 @@ def test_canvas_edges():
     c.put(-1, 1, "abcdef")
     c.put(0, 9, "x")
     assert c.text() == "\nbcde"
+
+
+def terminal(data, w, h, cells=None):
+    """A terminal that knows letters of double size. They may only be removed by erasing them:
+    Kitty does odd things when a part of one is written over."""
+    cells = {} if cells is None or "\x1b[2J" in data else dict(cells)  # (x, y): (letter, look, the corner of its block)
+    x = y = 0
+    look = ""
+
+    def wipe(at):
+        if at in cells:
+            corner = cells[at][2]
+            block = [k for k, v in cells.items() if v[2] == corner]
+            assert end == "X" or corner == (x, y) or len(block) == 1, "wrote over a part of a large letter"
+            for k in block:
+                del cells[k]
+    for m in re.finditer(r"\x1b\[([\d;]*)([A-Za-z])|\x1b\]66;s=2;([^\x07]*)\x07|(.)", data, re.S):
+        args, end, big, ch = m.groups()
+        if end == "H":
+            y, x = (int(v) - 1 for v in args.split(";"))
+        elif end == "m":
+            look = args
+        elif end == "X":
+            for i in range(int(args)):
+                if (x + i, y) in cells and cells[x + i, y][2][1] == y:
+                    wipe((x + i, y))
+        elif big or ch:
+            block = [(x + i, y + j) for i in range(2) for j in range(2)] if big else [(x, y)]
+            for at in block:
+                wipe(at)
+            for at in block:
+                cells[at] = (big or ch, look, (x, y))
+            x += len(block) // 2 or 1
+    return {k: v for k, v in cells.items() if v[0] != " " or "48;" in v[1]}
+
+
+def test_big_letters_survive_every_change():
+    dice, w, h = random.Random(3), 24, 9
+    old, shown = None, None
+    for _ in range(600):
+        c = Canvas(w, h)
+        for y in range(h):
+            c.put(0, y, "".join(dice.choice("ab ") for _ in range(w)), (9, 9, 9), dice.choice([None, (1, 2, 3)]))
+        for y in dice.sample([dice.randrange(0, 3), dice.randrange(5, 8)], dice.randrange(3)):
+            shift = dice.choice([0, 1])
+            for i in range(dice.randrange(1, 9)):
+                c.put_big(shift + i * 2, y, dice.choice("XYZ"), (200, dice.choice([0, 9]), 0))
+        shown = terminal(encode(old, c), w, h, shown)
+        assert shown == terminal(encode(None, c), w, h)
+        old = c
+
+
+def test_the_line_being_sung_is_large_where_the_terminal_can(app):
+    play(app)
+    app.view, app.lyrics = "lyrics", [(0, "before"), (29, "sing this one"), (90, "after")]
+
+    def large(view):
+        c = view.draw(140, 42)
+        return "".join(cell[0] for cell in c.cells if cell[3] & BIG)
+    assert large(View(app)) == ""
+    view = View(app, big=True)
+    assert large(view) == "sing this one"
+    app.view = "album"
+    assert large(view) == "sing this one"
+    app.help = True
+    assert large(view) == ""
+
+
+def test_asking_about_big_letters():
+    assert pictures.big_letters(b"\x1b[1;1R\x1b[1;3R\x1b[?62c") and not pictures.big_letters(b"\x1b[1;1R\x1b[1;1R\x1b[?62c")
+    assert not pictures.big_letters(b"\x1b[?62c") and pictures.leftover(b"q\x1b[1;1R\x1b[1;3R\x1b[?62c") == b"q"
+
+
+def test_accents_stay_with_their_letter():
+    c = Canvas(6, 1)
+    c.put(0, 0, "कुe\u0301x")
+    assert c.text() == "कुe\u0301x"

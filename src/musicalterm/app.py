@@ -145,6 +145,7 @@ class App:
         self.help_scroll = 0
         self.levels, self.beat, self.step = [0.0] * len(BANDS), 0.0, 0
         self.ticks, self.last_beat = 0, 0
+        self.before_party = "dancer"
         self.zones = []           # clickable areas from the last drawing
         self.hover = (-1, -1)     # the cell under the mouse
         self.changed = None       # tells the desktop about a new song or state
@@ -793,6 +794,10 @@ class App:
                      else "This terminal can't show real pictures. Kitty, Ghostty, WezTerm, iTerm2 and foot can.")
         elif key == "z":
             self.party = not self.party
+            if self.party:  # the party has its own stage; afterwards, go back to what was showing
+                self.before_party, self.view = self.view, "dancer"
+            elif self.view == "dancer":
+                self.view = self.before_party
             self.say("★ Party mode ★" if self.party else "Party's over")
         elif key == "f":
             self.favourite()

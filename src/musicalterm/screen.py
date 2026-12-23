@@ -1,5 +1,6 @@
 """Drawing in the terminal: a grid of coloured cells, sent as the smallest change from the last frame."""
 
+import contextlib
 import os
 import re
 import select
@@ -11,7 +12,7 @@ import unicodedata
 from . import pictures
 
 BLANK = (" ", None, None, 0)
-BOLD, ITALIC = 1, 2
+BOLD, ITALIC, BIG = 1, 2, 4  # BIG: twice as wide and high, over a block of cells
 
 
 def char_width(ch):
@@ -87,7 +88,11 @@ class Canvas:
         row = y * self.w
         for ch in text:
             n = char_width(ch)
-            if n == 0:
+            if n == 0:  # an accent or vowel sign belongs to the letter before it
+                k = row + x - 1
+                if 0 < x <= self.w and unicodedata.category(ch) in ("Mn", "Me"):
+                    k -= self.cells[k][0] == "" and x > 1
+                    self.cells[k] = (self.cells[k][0] + ch, *self.cells[k][1:])
                 continue
             if x + n > right:
                 break
@@ -97,6 +102,14 @@ class Canvas:
                     self.cells[row + x + 1] = ("", fg, bg, style)
             x += n
         return x
+
+    def put_big(self, x, y, ch, fg=None, bg=None, style=0):
+        """Write one letter at twice the size. The first cell holds it, and the rest of its block is marked as taken."""
+        w = char_width(ch) * 2
+        if w and 0 <= x <= self.w - w and 0 <= y < self.h - 1:
+            for r in (0, 1):
+                for c in range(w):
+                    self.cells[(y + r) * self.w + x + c] = ("" if r or c else ch, fg, bg, style | BIG)
 
     def center(self, x, y, w, text, fg=None, style=0, bg=None):
         text = fit(text, w)
@@ -140,6 +153,13 @@ def encode(old, new, truecolor=True):
     """The text to send so a terminal showing `old` (or anything, if None) shows `new`."""
     full = old is None or (old.w, old.h) != (new.w, new.h)
     out, look = ["\x1b[0m\x1b[2J"] if full else [], None
+    if not full:
+        # Large letters that go away are erased first. If they are only written over, Kitty goes on treating
+        # their lower cells as part of a letter, and pushes whatever is drawn there to the right.
+        for i, cell in enumerate(old.cells):
+            if cell[3] & BIG and cell[0] and not (new.cells[i][3] & BIG and text_width(new.cells[i][0]) == text_width(cell[0])):
+                for row in (1, 2):
+                    out.append(f"\x1b[0m\x1b[{i // old.w + row};{i % old.w + 1}H\x1b[{text_width(cell[0]) * 2}X")
     for y in range(new.h):
         row, at = y * new.w, None
         for x in range(new.w):
@@ -151,8 +171,12 @@ def encode(old, new, truecolor=True):
             if cell[1:] != look:
                 out.append(_sgr(cell, truecolor))
                 look = cell[1:]
-            out.append(cell[0])
-            at = x + char_width(cell[0])
+            if cell[3] & BIG:
+                out.append(f"\x1b]66;s=2;{cell[0]}\x07")
+                at = None  # say where to go next, whatever the terminal did with the cursor
+            else:
+                out.append(cell[0])
+                at = x + text_width(cell[0])
     if out and look is not None:
         out.append("\x1b[0m")
     return "".join(out)
@@ -234,7 +258,7 @@ class Terminal:
         self.truecolor = os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit") or any(
             t in term for t in ("kitty", "alacritty", "ghostty", "foot", "direct", "wezterm"))
         self.shown, self.pending = None, b""
-        self.pictures, self.cell = None, (10, 20)
+        self.pictures, self.cell, self.big = None, (10, 20), False
         self.shape = ""
 
     def __enter__(self):
@@ -249,7 +273,7 @@ class Terminal:
         return self
 
     def ask(self):
-        """Find out whether this terminal can show pictures."""
+        """Find out whether this terminal can show pictures and large letters."""
         self.out.write(pictures.QUERY)
         self.out.flush()
         reply, end = b"", time.monotonic() + 0.6
@@ -257,10 +281,15 @@ class Terminal:
             if select.select([self.fd], [], [], left)[0]:
                 reply += os.read(self.fd, 4096)
         self.pictures, self.cell = pictures.method(reply)
+        self.big = pictures.big_letters(reply)
         self.pending = pictures.leftover(reply)
 
     def __exit__(self, *_):
         import termios
+        with contextlib.suppress(OSError, termios.error):  # the window may already be gone
+            self.restore(termios)
+
+    def restore(self, termios):
         signal.signal(signal.SIGWINCH, self.old_winch)
         self.out.write(pictures.hide(self.pictures) + "\x1b]22;\x1b\\\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l")
         self.out.flush()

@@ -3,27 +3,26 @@
 import math
 import time
 
-from . import art, lyrics, pictures
+from . import art, lyrics, pictures, stage
 from .screen import BOLD, ITALIC, Canvas, char_width, fit, mix, text_width
 from .themes import Palette, rainbow
 
-BANNER = r"""
-    __  ___           _            ________
-   /  |/  /_  _______(_)________ _/ /_  __/__  _________ ___
-  / /|_/ / / / / ___/ / ___/ __ `/ / / / / _ \/ ___/ __ `__ \
- / /  / / /_/ (__  ) / /__/ /_/ / / / / /  __/ /  / / / / / /
-/_/  /_/\__,_/____/_/\___/\__,_/_/ /_/  \___/_/  /_/ /_/ /_/
-""".strip("\n").split("\n")
-BANNER_W = max(map(len, BANNER))
+# The name in pixels. Two rows of pixels make one row of text.
+BANNER = """
+##.....##...............##...............##.########........................
+###...###...............##...............##.########........................
+####.####.##..##..#####.....#####.#####..##....##.....####..##.##.#########.
+#########.##..##.######.##.######.######.##....##....######.#####.##########
+##.###.##.##..##.##.....##.##.........##.##....##....##..##.###...##..##..##
+##..#..##.##..##.#####..##.##......#####.##....##....######.##....##..##..##
+##.....##.##..##..#####.##.##.....######.##....##....######.##....##..##..##
+##.....##.##..##.....##.##.##.....##..##.##....##....##.....##....##..##..##
+##.....##.######.######.##.######.######.##....##....######.##....##..##..##
+##.....##..#####.#####..##..#####..#####.##....##.....#####.##....##..##..##
+""".split()
+BANNER_W, BANNER_H = len(BANNER[0]) + 1, 6  # with the shadow
 MIN_W, MIN_H = 48, 16
 SPIN = "◐◓◑◒"
-
-DANCER = [
-    ("  \\o/  ", "   |   ", "  / \\  "), ("  \\o   ", "   |\\  ", "  / \\  "), ("   o/  ", "  /|   ", "  / \\  "),
-    ("  \\o/  ", "   |   ", "  _^_  "), ("   o\\  ", "  /|   ", "  / \\  "), ("  \\o/  ", "   |\\_ ", "   |\\  "),
-    ("  \\o/  ", "  ─|─  ", "  > <  "), ("   ô   ", "  /|/  ", "  / \\  "), ("   o   ", " --|   ", "   /\\  "),
-]
-DANCE = [0, 1, 0, 2, 0, 3, 0, 2, 0, 1, 6, 1, 6, 5, 0, 7, 0, 4, 0, 8]
 
 KEYS = [
     ("Space", "play or pause"), ("N  B", "next, previous"), ("←  →", "back, forward 10 s"), ("↑  ↓", "volume, or move in the queue"),
@@ -62,8 +61,9 @@ def wrap(text, width):
 
 def layout(w, h, ratio=2.0):
     """Where everything goes, for any window size. `ratio` is the height of a cell over its width."""
-    banner = h >= 30 and w >= BANNER_W + 4
-    top = len(BANNER) + 1 if banner else 2 if h >= 20 else 1
+    banner = h >= 30 and w >= BANNER_W + 2
+    lead = 1 if h >= 34 else 0  # space above the name
+    top = lead + BANNER_H + 1 if banner else 2 if h >= 20 else 1
     ph = min(34, h - top - 2 - (1 if h >= 24 else 0))
     aw = round(ratio * (ph - 2)) + 2
     if aw + 48 > w - 2:
@@ -80,19 +80,23 @@ def layout(w, h, ratio=2.0):
         ah = min(round((pw - 2) / ratio) + 2, max(9, h - top - 2 - 17))
         ph = min(18, h - top - 2 - ah)
         y = top + (h - top - 2 - ah - ph) // 2
-        return {"banner": banner, "top": top, "y": y + ah, "h": ph, "art": (1, pw, y, ah), "main": (1, pw), "queue": (0, 0)}
-    return {"banner": banner, "top": top, "y": y, "h": ph, "art": (x, aw, y, ph), "main": (x + aw + gap, pw), "queue": (x + aw + gap + pw + 2, qw)}
+        return {"banner": banner, "lead": lead, "top": top, "y": y + ah, "h": ph, "art": (1, pw, y, ah), "main": (1, pw), "queue": (0, 0)}
+    return {"banner": banner, "lead": lead, "top": top, "y": y, "h": ph, "art": (x, aw, y, ph), "main": (x + aw + gap, pw), "queue": (x + aw + gap + pw + 2, qw)}
 
 
 class View:
-    def __init__(self, app, pictures=None, cell=(10, 20)):
+    def __init__(self, app, pictures=None, cell=(10, 20), big=False):
+        self.can_big = big  # the terminal has letters of double size
         self.app, self.pictures, self.cell = app, pictures, cell
         self.cache = None
+        self.haze = None    # the blurred cover behind the lyrics
+        self.scroll = None  # (song, row in the middle of the lyrics)
 
     def draw(self, w, h):
         app, c = self.app, Canvas(w, h)
         app.zones = []
         self.now = time.time()
+        self.big = self.can_big and not (app.prompt or app.naming or app.help)  # a box may not cover half a letter
         self.p = Palette(app.theme, app.tint)
         if w < MIN_W or h < MIN_H:
             c.center(0, h // 2 - 1, w, "MusicalTerm needs more room", self.p.accent, BOLD)
@@ -131,16 +135,32 @@ class View:
     # ── Top and bottom ───────────────────────────────────────────────────────
 
     def banner(self, c, y):
-        x = (c.w - BANNER_W) // 2
-        for r, line in enumerate(BANNER):
-            for i, ch in enumerate(line):
-                if ch != " ":
-                    t = i / BANNER_W
-                    c.put(x + i, y + r, ch, rainbow(t * 0.7 - self.now * 0.06 + r * 0.02) if self.app.party else self.p.ramp(t), style=BOLD)
+        """The name, lit from above, with a shadow. It brightens a little on the beat."""
+        app, x = self.app, (c.w - BANNER_W) // 2
+        beat = round(app.beat * 3) / 3 * 0.3
+
+        def pixel(i, r):
+            face = r < len(BANNER) and i < BANNER_W - 1 and BANNER[r][i] == "#"
+            if not face and not (r and i and BANNER[r - 1][i - 1] == "#"):
+                return None
+            base = rainbow(i / BANNER_W * 0.7 - self.now * 0.06) if app.party else self.p.ramp(i / BANNER_W)
+            if not face:
+                return mix(base, (16, 16, 19), 0.74)
+            return mix(mix(base, (255, 255, 255), max(0.0, 0.35 - r * 0.09) + beat), (0, 0, 0), max(0, r - 5) * 0.055)
+
+        for row in range(BANNER_H):
+            for i in range(BANNER_W):
+                top, low = pixel(i, row * 2), pixel(i, row * 2 + 1) if row * 2 < len(BANNER) else None
+                if top and top == low:
+                    c.put(x + i, y + row, "█", top)
+                elif top:
+                    c.put(x + i, y + row, "▀", top, low)
+                elif low:
+                    c.put(x + i, y + row, "▄", low)
 
     def header(self, c, box):
         if box["banner"]:
-            self.banner(c, 0)
+            self.banner(c, box["lead"])
             return
         text = "♫ M U S I C A L T E R M ♫"
         x = (c.w - len(text)) // 2
@@ -228,9 +248,19 @@ class View:
             row -= 1
         if row - 1 > y + 7 and app.view != "lyrics" and app.lyrics:
             i = lyrics.current(app.lyrics, app.position())
-            if i >= 0 and app.lyrics[i][1]:
-                c.center(left, row - 1, inner, f"“{app.lyrics[i][1]}”", p.white, ITALIC)
-            row -= 2
+            text = app.lyrics[i][1] if i >= 0 else ""
+            if self.big and row - (y + 6) >= 14:  # always the same height, so the bars don't jump
+                parts = wrap(text, inner // 2)
+                if len(parts) <= 2:
+                    for k, part in enumerate(parts):
+                        self.large(c, left, row - 2 - len(parts) + k * 2, inner, part, lambda n: p.white)
+                else:
+                    c.center(left, row - 2, inner, text, p.white, BOLD)
+                row -= 6
+            else:
+                if text:
+                    c.center(left, row - 1, inner, f"“{text}”", p.white, BOLD | ITALIC)
+                row -= 2
         if app.bars_on and (track or not app.trouble) and row - (y + 6) >= 2:
             self.bars(c, left, y + 6, inner, row - (y + 6))
 
@@ -292,7 +322,7 @@ class View:
     def side(self, c, x, y, w, h):
         app = self.app
         edge = rainbow(self.now * 0.06 + 0.5) if app.party else (app.tint or self.p.accent)
-        c.box(x, y, w, h, edge, {"album": "A L B U M", "dancer": "D A N C E R", "lyrics": "L Y R I C S"}[app.view])
+        c.box(x, y, w, h, edge, {"album": "A L B U M", "dancer": "D A N C E R", "lyrics": "L Y R I C S"}[app.view] if not app.party or app.view != "dancer" else "P A R T Y")
         app.zones.append((x, y, w, h, ("click",), lambda *_: app.command("v")))
         {"album": self.album, "dancer": self.dancer, "lyrics": self.lyrics}[app.view](c, x + 1, y + 1, w - 2, h - 2)
 
@@ -313,60 +343,137 @@ class View:
         px = art.record(side, app.ticks * 0.035 if app.track and not app.paused else 0.1, self.glow(0.2))
         art.draw(c, x + (w - side) // 2, y + (h - side // 2) // 2, side, px)
 
+    def vivid(self):
+        """The cover's colour, or the theme's when the cover is close to grey."""
+        tint = self.app.tint
+        return tint if tint and max(tint) - min(tint) > 60 else self.p.accent
+
+    def large(self, c, x, y, w, text, colour, bg=lambda at: None):
+        """One centred line at twice the size. `colour` gives the colour of each letter."""
+        at = x + (w - text_width(text) * 2) // 2
+        for n, ch in enumerate(text):
+            c.put_big(at, y, ch, colour(n), bg(at), BOLD)
+            at += char_width(ch) * 2
+
+    def blit(self, c, x, y, w, px):
+        """Draw rows of pixels, two to a cell. None leaves the cell as it is."""
+        for r in range(len(px) // w // 2):
+            for i in range(w):
+                top, low = px[r * 2 * w + i], px[(r * 2 + 1) * w + i]
+                if top and top == low:
+                    c.put(x + i, y + r, "█", top)
+                elif top:
+                    c.put(x + i, y + r, "▀", top, low)
+                elif low:
+                    c.put(x + i, y + r, "▄", low)
+
     def dancer(self, c, x, y, w, h):
         app, p = self.app, self.p
-        glow = rainbow(self.now * 0.1) if app.party else (app.tint or p.accent)
-        bars = min(5, h // 4) if app.bars_on else 0
-        floor = y + h - bars - 2
-        # Notes drift up around the dancer.
-        glyphs = "★✦◆✿♫▲" if app.party else "♪♫♩♬"
-        for j in range(9 if app.party else 6):
-            rise = (app.ticks * (0.12 + j * 0.013) + j * 5.7) % (floor - y)
-            fx = x + 3 + (0.1 + j * 0.618) % 1 * (w - 7) + math.sin(j * 2.1 + app.ticks * 0.06) * 2
-            fade = min(1.0, rise / 3, (floor - y - rise) / 4)
-            c.put(int(fx), int(floor - 1 - rise), glyphs[j % len(glyphs)], mix((40, 40, 44), rainbow(j / 9 + self.now * 0.06) if app.party else (glow if j % 2 else p.dim), fade))
         still = app.track is None or app.paused
-        crew = 3 if app.party and w >= 30 else 1
-        for k in range(crew):
-            pose = 0 if still else DANCE[(app.step + k * 2) % len(DANCE)]
-            cx = x + w // 2 - 3 + (k - (crew - 1) / 2) * 9
-            up = 1 if app.beat > 0.45 and not still else 0
-            colours = [rainbow(self.now * 0.1 + k / 3 + i * 0.08) for i in range(3)] if app.party else (glow, p.white, mix(p.white, p.dim, 0.5))
-            self.figure(c, int(cx), floor - 3 - up, pose, colours)
-        width = min(w - 4, 13 + crew * 7)
-        for i in range(width):
-            near = 1 - abs(i / (width - 1) * 2 - 1)
-            c.put(x + (w - width) // 2 + i, floor, "━", mix((40, 40, 44), glow, near * (0.35 + 0.65 * app.beat)))
+        beat, since = round(app.beat * 6) / 6, app.ticks - app.last_beat
+        if app.party:
+            self.blit(c, x, y, w, stage.party(w, h * 2, app.ticks, app.step, since, beat, still, app.levels))
+            return
+        glow = self.vivid()
+        bars = min(5, h // 4) if app.bars_on else 0
+        tall = h - bars - (1 if bars else 0)
+        for j in range(8):  # notes drift up behind the dancer
+            rise = (app.ticks * (0.12 + j * 0.013) + j * 5.7) % max(1, tall - 2)
+            fx = x + 3 + (0.1 + j * 0.618) % 1 * (w - 7) + math.sin(j * 2.1 + app.ticks * 0.06) * 2
+            fade = min(1.0, rise / 3, (tall - 2 - rise) / 4)
+            c.put(int(fx), int(y + tall - 3 - rise), "♪♫♩♬"[j % 4], mix((40, 40, 44), glow if j % 2 else p.dim, fade))
+        self.blit(c, x, y, w, stage.solo(w, tall * 2, app.step, since, beat, still, glow, p.white))
         if bars:
             self.bars(c, x + 2, y + h - bars, w - 4, bars)
 
+    def behind(self, w, h):
+        """The cover, blurred and dark enough to read over: one colour for each cell."""
+        app = self.app
+        if not app.cover:
+            return None
+        key = (id(app.cover), w, h)
+        if not self.haze or self.haze[0] != key:
+            self.haze = (key, art.haze(app.cover, w, h))
+        return self.haze[1]
+
     def lyrics(self, c, x, y, w, h):
         app, p = self.app, self.p
+        haze = self.behind(w, h)
+        if haze:
+            for i, colour in enumerate(haze):
+                c.put(x + i % w, y + i // w, " ", None, colour)
+
+        def write(at, r, ch, colour, style=0):
+            c.put(at, y + r, ch, colour, haze[r * w + at - x] if haze else None, style)
+
+        def line(r, text, colour, style=0):
+            at = x + (w - text_width(text)) // 2
+            for n, ch in enumerate(text):
+                write(at, r, ch, colour(n) if callable(colour) else colour, style)
+                at += char_width(ch)
         if not app.lyrics:
             text = {"looking": f"{SPIN[app.ticks // 2 % 4]} looking for the words", "none": "No lyrics for this one"}.get(app.lyrics_state, "") if app.track else ""
-            c.center(x, y + h // 2, w, text, p.dim)
+            line(h // 2, fit(text, w), p.dim)
             return
-        timed = app.lyrics[0][0] is not None
-        now = lyrics.current(app.lyrics, app.position())
-        rows = []  # (line number, text)
+        timed, position = app.lyrics[0][0] is not None, app.position()
+        now = lyrics.current(app.lyrics, position)
+        rows = []  # (line number, text, letters of the line before this row)
         for i, (_, text) in enumerate(app.lyrics):
-            rows += [(i, part) for part in (wrap(text, w - 4) or ["♪" if timed else ""])]
-            rows.append((i, ""))
+            before = 0
+            large = wrap(text, (w - 4) // 2) if self.big and timed and i == now else []
+            large = large if len(large) * 2 <= min(8, h // 2) else []
+            for part in large or wrap(text, w - 6) or [""]:
+                rows.append((i, part, before))
+                if large:
+                    rows.append((i, None, 0))  # the lower half
+                before += len(part)
+            rows.append((None, "", 0))
         if timed:
-            mine = [r for r, (i, _) in enumerate(rows) if i == max(0, now)]
-            middle = (mine[0] + mine[-1]) / 2
+            mine = [r for r, row in enumerate(rows) if row[0] == max(0, now)]
+            goal = (mine[0] + mine[-1]) / 2
         else:  # no timing: scroll with the song
-            total = app.duration() or 1
-            middle = min(1.0, app.position() / total) * len(rows)
-        first = round(middle - h / 2 + 0.5)
-        first = max(0, min(first, len(rows) - h)) if not timed else first
+            goal = min(1.0, position / (app.duration() or 1)) * len(rows)
+            goal = max(h / 2, min(goal, len(rows) - h / 2)) if len(rows) > h else len(rows) / 2
+        # Glide to the next line. After a jump in the song, go straight there.
+        if self.scroll and self.scroll[0] == (app.track.url, w) and abs(goal - self.scroll[1]) < h / 2:
+            goal = self.scroll[1] + (goal - self.scroll[1]) * 0.35 if abs(goal - self.scroll[1]) > 0.3 else goal
+        self.scroll = ((app.track.url, w), goal)
+        first = round(goal - h / 2 + 0.5)
+        done = lyrics.progress(app.lyrics, now, position) if timed else 0
+        bright = mix(self.vivid(), (255, 255, 255), 0.1)
+
+        def dots(r, part):
+            line(r, "●  ●  ●", lambda n: mix((95, 95, 102), bright, part * 3 - n // 3), BOLD)
+        if timed and now < 0 and app.lyrics[0][0] > 3 and 0 <= -2 - first < h:
+            dots(-2 - first, position / app.lyrics[0][0])
         for r in range(h):
-            if 0 <= first + r < len(rows):
-                i, text = rows[first + r]
-                if timed and i == now:
-                    c.center(x + 1, y + r, w - 2, text, rainbow(self.now * 0.1) if app.party else (app.tint or p.accent), BOLD)
+            if not 0 <= first + r < len(rows) or rows[first + r][0] is None:
+                continue
+            i, text, before = rows[first + r]
+            if text is None:
+                continue
+            far = abs(r - (h - 1) / 2) / (h / 2)
+            if timed and i == now:
+                if not text:
+                    dots(r, done)
+                    continue
+                sung = done * sum(len(row[1] or "") for row in rows if row[0] == i) - before
+
+                def colour(n):
+                    lit = rainbow(n / 30 + self.now * 0.1) if app.party else bright
+                    return mix((232, 232, 236), lit, sung - n)
+                if first + r + 1 < len(rows) and rows[first + r + 1][1] is None:
+                    if r + 1 < h:
+                        self.large(c, x, y + r, w, text, colour, lambda at, r=r: haze[r * w + at - x] if haze else None)
                 else:
-                    c.center(x + 1, y + r, w - 2, text, mix(p.white if not timed else p.dim, (45, 45, 50), abs(r - h / 2) / (h / 2) * 0.9))
+                    line(r, text, colour, BOLD)
+                continue
+            shade = mix((205, 205, 212) if not timed or i > now else (140, 140, 148), (75, 75, 82), far ** 1.5)
+            if timed:
+                app.zones.append((x, y + r, w, 1, ("click",), lambda *_, i=i: app.goto(app.lyrics[i][0])))
+                if app.hovering(x, y + r, w):
+                    shade = (255, 255, 255)
+            line(r, text or ("♪" if timed else ""), shade)
 
     # ── Queue ────────────────────────────────────────────────────────────────
 
@@ -456,35 +563,29 @@ class View:
             c.put(x + 2, y + i, fit(label, w - 2), p.white if on else p.dim, style=BOLD if on else 0)
             app.zones.append((x, y + i, w, 1, ("click",), lambda *_, offer=offer: app.take(offer)))
 
-    def figure(self, c, x, y, pose, colours):
-        for i, line in enumerate(DANCER[pose]):
-            for dx, ch in enumerate(line):
-                if ch != " ":
-                    c.put(x + dx, y + i, ch, colours[i], style=BOLD)
-
     def home(self, c):
         app, p = self.app, self.p
         offers = min(len(app.offers()), 9)
-        big = c.w >= BANNER_W + 4 and c.h >= 20
-        stage = 4 if big and c.h >= 26 else 0  # room for the dancer, who stands on the box
-        tall = (6 if big else 2) + 1 + stage + 3 + 2 + offers
+        big = c.w >= BANNER_W + 2 and c.h >= 20
+        room = 0 if not big or c.h < 30 else 10 if c.h >= 38 else 7  # room for the dancer, who stands on the box
+        tall = (7 if big else 2) + 1 + room + 3 + 2 + offers
         y = max(0, (c.h - 2 - tall) // 2)
         if big:
             self.banner(c, y)
-            y += 7
+            y += BANNER_H + 1
         else:
             c.center(0, y, c.w, "♫ M U S I C A L T E R M ♫", self.glow(), BOLD)
             y += 2
         w = min(72, c.w - 4)
         x = (c.w - w) // 2
-        if stage:
-            y += stage - 1
-            step = app.ticks // (2 if app.busy else 4)
-            at = x + w - 14
-            self.figure(c, at, y - 3, DANCE[step % len(DANCE)], (self.glow(), p.white, p.dim))
+        if room:
+            y += room - 1
+            pace = 6 if app.busy else 10
+            at, wide = x + w - 26, 22
             for j in range(3):
-                rise = (app.ticks * 0.1 + j * 1.6) % 5
-                c.put(at + (-4, 9, 12)[j], int(y - 1 - rise), "♪♫♩"[j], mix(p.cyan, (30, 30, 34), rise / 5))
+                rise = (app.ticks * 0.1 + j * 1.8) % 5
+                c.put(at + (2, 18, 21)[j], int(y - 1 - rise), "♪♫♩"[j], mix(p.cyan, (30, 30, 34), rise / 5))
+            self.blit(c, at, y - room, wide, stage.alone(wide, room * 2, app.ticks // pace, app.ticks % pace, self.glow(), p.white))
         self.field(c, x, y, w)
         if app.prompt_error:
             for i, line in enumerate(wrap(app.prompt_error, w - 4)[:2]):

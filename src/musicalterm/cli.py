@@ -3,6 +3,7 @@
 import argparse
 import os
 import shutil
+import signal
 import subprocess
 import sys
 
@@ -127,6 +128,9 @@ def main(argv=None):
     app.player.even = app.even
     if args.theme:
         app.theme = args.theme
+    # Closing the window must stop the music and save the queue, just like quitting.
+    for name in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(name, lambda *_: sys.exit(0))
     try:
         app.player.start()
         if sys.platform == "linux":
@@ -139,7 +143,7 @@ def main(argv=None):
             app.open(what)
         with Terminal() as terminal:
             app.can_picture = bool(terminal.pictures)
-            run(app, terminal, View(app, terminal.pictures, terminal.cell))
+            run(app, terminal, View(app, terminal.pictures, terminal.cell, terminal.big))
     except PlayerError as error:
         print(error, file=sys.stderr)
         return 1

@@ -53,6 +53,16 @@ def tint(image):
     return best[1]
 
 
+def haze(image, w, h):
+    """The cover as a soft, dark glow, for words to be read over."""
+    soft = image.resize((64, 64)).filter(ImageFilter.GaussianBlur(9)).resize((w, h), Image.Resampling.BICUBIC).tobytes()
+    out = []
+    for i in range(0, len(soft), 3):
+        light = max(soft[i:i + 3])
+        out.append(tuple(round(v * min(0.42, 62 / max(1, light))) for v in soft[i:i + 3]))
+    return out
+
+
 def pixels(image, w, h):
     data = image.resize((w, h), Image.Resampling.LANCZOS).tobytes()
     return [tuple(data[i:i + 3]) for i in range(0, len(data), 3)]

@@ -5,7 +5,8 @@ import io
 import os
 import re
 
-QUERY = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[c"  # kitty graphics?  size of a cell?  what are you?
+# kitty graphics?  size of a cell?  does a letter of double size move the cursor by two?  what are you?
+QUERY = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\r\x1b[6n\x1b]66;s=2; \x07\x1b[6n\x1b[c"
 _DONE = re.compile(rb"\x1b\[\?([\d;]*)c")
 
 
@@ -28,9 +29,15 @@ def method(reply, env=os.environ):
     return kind, cell
 
 
+def big_letters(reply):
+    """Whether the terminal can draw letters at twice the size. Kitty can, since version 0.40."""
+    columns = [int(c) for c in re.findall(rb"\x1b\[\d+;(\d+)R", reply)]
+    return len(columns) == 2 and columns[1] - columns[0] == 2
+
+
 def leftover(reply):
     """What the listener typed while the terminal was answering."""
-    return re.sub(rb"\x1b_G.*?\x1b\\|\x1b\[6;\d+;\d+t|\x1b\[\?[\d;]*c", b"", reply, flags=re.S)
+    return re.sub(rb"\x1b_G.*?\x1b\\|\x1b\[6;\d+;\d+t|\x1b\[\d+;\d+R|\x1b\[\?[\d;]*c", b"", reply, flags=re.S)
 
 
 def _png(image):
