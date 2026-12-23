@@ -353,3 +353,57 @@ def test_party_opens_its_stage_and_goes_back(app):
     assert app.party and app.view == "dancer"
     app.key("z")
     assert not app.party and app.view == "lyrics"
+
+
+def test_radio_adds_similar_songs_before_the_queue_ends(app):
+    app.open("a playlist")
+    app.on_mpv(("loaded", None))
+    app.key("r")
+    app.tune()
+    assert len(app.queue.tracks) == 3  # two songs are still to come
+    app.next()
+    app.tune()
+    urls = [t.url for t in app.queue.tracks]
+    assert len(urls) == 13 and len(set(urls)) == 13 and "again" not in urls and urls[3] == "u1-0"
+    app.tune()
+    assert len(app.queue.tracks) == 13
+
+
+def test_radio_waits_after_a_failure_and_with_repeat_one(app):
+    app.open("a playlist")
+    app.play(2)
+    app.radio = True
+    app.sources.broken.add("u2")
+    app.tune()
+    assert "No similar songs" in app.message and app.rest > time.time()
+    app.sources.broken.clear()
+    app.tune()
+    assert len(app.queue.tracks) == 3
+    app.loop, app.rest = "one", 0
+    app.tune()
+    assert len(app.queue.tracks) == 3
+    app.radio = False
+    app.key("r")
+    assert app.loop == "all"
+    app.queue.set_shuffle(True)
+    app.queue.upcoming = []
+    app.tune()
+    assert len(app.queue.tracks) == 13 and len(app.queue.upcoming) == 10
+
+
+def test_lyrics_can_be_moved_and_the_song_remembers(app):
+    app.open("a playlist")
+    app.key(".")
+    assert app.timing == {} and "no timed lyrics" in app.message
+    app.lyrics = [(1, "a"), (5, "b")]
+    app.player.props = {"time-pos": 10}
+    app.key(".")
+    app.key(".")
+    assert app.sung() == 10.5 and "0.5 s sooner" in app.message
+    app.save()
+    assert App(app.player, Store(app.store.path)).timing == {"u0": 0.5}
+    for _ in range(3):
+        app.key(",")
+    assert app.sung() == 9.75 and "0.25 s later" in app.message
+    app.key(".")
+    assert app.timing == {}

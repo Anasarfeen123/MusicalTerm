@@ -126,6 +126,20 @@ def _youtube(text):
     return Found(clean(info.get("title")) if link else text, "playlist" if link else "search", tracks)
 
 
+def similar(track):
+    """Songs that go with this one, from the mix YouTube makes for it. A file on this computer is looked up by its name first."""
+    def video(url):
+        return re.search(r"(?:[?&]v=|youtu\.be/|/shorts/)([\w-]{11})", url)
+    match = None if track.local else video(track.url)
+    if not match:
+        match = next(filter(None, (video(t.url) for t in _youtube(f"{track.artist} {track.title}".strip()).tracks)), None)
+    if not match:
+        raise SourceError("No similar songs found.")
+    info = _extract(f"https://www.youtube.com/watch?v={match[1]}&list=RD{match[1]}", extract_flat="in_playlist", noplaylist=False, playlistend=40)
+    return [Track(clean(e.get("title")) or "Untitled", e["url"], _artist(e), e.get("duration")) for e in (info or {}).get("entries") or []
+            if e and e.get("url") and 45 < (e.get("duration") or 0) < 15 * 60]  # no jingles, no hour-long compilations
+
+
 def read_tags(path):
     """Title, artist, length and cover picture stored in a music file."""
     try:

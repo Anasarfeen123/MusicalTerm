@@ -30,6 +30,11 @@ class FakeSources:
             raise SourceError("This video is private.")
         return Stream("sound:" + track.url, duration=100)
 
+    def similar(self, track):
+        if track.url in self.broken:
+            raise SourceError("No similar songs found.")
+        return [track, Track(f"{track.artist} - {track.title} (Live 1999)", "again")] + [Track(f"Tune {chr(97 + i)}", f"{track.url}-{i}") for i in range(14)]
+
     def cover_bytes(self, track, stream=None):
         return None
 

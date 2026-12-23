@@ -58,6 +58,8 @@ musicalterm --update              # updates yt-dlp, if songs stop loading
 | `/` | filter the queue | `?` | all the keys |
 | `F` `A` | favourite, show only favourites | `Q` | quit |
 | `S` `L` | shuffle, repeat | `G` | even volume between songs |
+| `R` | radio: similar songs follow | `K` | large lyrics on or off |
+| `,` `.` | lyrics later, sooner | | |
 
 In the queue:
 
@@ -70,11 +72,12 @@ In the queue:
 You can also click and scroll. In Kitty, Ghostty and foot, the mouse pointer changes to show what you can click. On Linux, the keyboard's media keys work.
 
 - **Queue.** Search while something is playing and the results open beside your queue: `Enter` plays one now, `Y` plays it next. For a link, folder or playlist, `Tab` adds it to the end of the queue.
+- **Radio.** With `R` on, songs like the current one are added before the queue runs out. They come from the mix YouTube makes for a song. For your own files, the title and artist are searched on YouTube first.
 - **Playlists.** `W` saves the queue under a name. Your playlists are listed when you press `O`; `Delete` removes one.
 - **Sound.** Songs run into each other without a gap, and every song plays at the same loudness. `G` turns the second part off.
 - **Covers.** Kitty, Ghostty, WezTerm, iTerm2, Konsole and foot can show the real picture. Other terminals get it in coloured blocks.
 - **Themes.** Ember, neon, rose, mono, matrix, and one that takes its colours from the cover.
-- **Lyrics.** Each line fills with colour as it is sung, and a click on a line jumps to it. In Kitty (0.40 or newer) the line being sung is twice as large; other terminals show it in bold. Only the start of a line is known, so the pace within it is a guess. They come from [LRCLIB](https://lrclib.net), which is sent the song's title and artist. For your own files, put a `.lrc` file with the same name beside the song.
+- **Lyrics.** Each line fills with colour as it is sung, and a click on a line jumps to it. The line being sung is large: in Kitty (0.40 or newer) at twice the size, and elsewhere in letters made of blocks, as long as they have the letters it needs. If the words come too early or late, `,` and `.` move them, and the song remembers. Only the start of a line is known, so the pace within it is a guess. They come from [LRCLIB](https://lrclib.net), which is sent the song's title and artist. For your own files, put a `.lrc` file with the same name beside the song.
 - **Equaliser.** It shows the loudness mpv measures in six bands of the music, not a random animation.
 - **What it remembers.** Volume, theme, queue, playlists, favourites and recent searches, in `~/.local/state/musicalterm/state.json`.
 
@@ -96,7 +99,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 | `view.py`, `themes.py`, `art.py` | how it looks |
 | `screen.py`, `pictures.py` | drawing in the terminal, and reading keys |
 | `mpv.py` | plays and measures the sound |
-| `stage.py` | the dancer and the party |
+| `stage.py`, `letters.py` | the dancer and the party, letters made of blocks |
 | `sources.py`, `lyrics.py` | finds songs, covers and lyrics |
 | `mpris.py`, `store.py` | media keys, and what it remembers |
 

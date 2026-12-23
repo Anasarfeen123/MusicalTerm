@@ -49,6 +49,9 @@ def check():
 
 def update():
     """YouTube changes often; a newer yt-dlp is the usual cure."""
+    if sys.prefix == sys.base_prefix:  # installed by the system's package manager, which has to do it
+        print("MusicalTerm was installed as a system package. Update yt-dlp the same way, for example: sudo pacman -Syu", file=sys.stderr)
+        return 1
     print("Updating yt-dlp…")
     command = [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp[default,deno]"]
     if subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode:

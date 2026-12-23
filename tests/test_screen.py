@@ -5,11 +5,11 @@ import pytest
 from conftest import tracks
 from PIL import Image
 
-from musicalterm import art, pictures
+from musicalterm import art, letters, pictures, screen
 from musicalterm.app import Queue
 from musicalterm.screen import BIG, Canvas, clean, encode, fit, parse_keys, text_width
 from musicalterm.themes import NAMES
-from musicalterm.view import MIN_H, MIN_W, View
+from musicalterm.view import MIN_H, MIN_W, View, wrap
 
 
 def play(app):
@@ -249,3 +249,73 @@ def test_accents_stay_with_their_letter():
     c = Canvas(6, 1)
     c.put(0, 0, "कुe\u0301x")
     assert c.text() == "कुe\u0301x"
+
+
+@pytest.fixture
+def widths():
+    yield screen.learn
+    screen.learn([])
+
+
+def test_letters_of_other_scripts_take_the_cells_kitty_gives_them(widths):
+    # Measured in Kitty 0.47.
+    for text, cells in {"तुम ही हो": 6, "क्षत्रिय": 3, "ज़िंदगी": 3, "தமிழ்": 3, "வாழ்க்கை": 4, "తెలుగు": 3, "ಕನ್ನಡ": 4, "മലയാളം": 4, "বাংলা": 2,
+                        "ਪੰਜਾਬੀ": 3, "ગુજરાતી": 4, "ไทยน้ำ": 4, "한국어": 6, "が": 2, "👨‍👩‍👧": 2, "❤️": 2, "🇮🇳": 2, "👍🏽": 2, "e\u0301": 1}.items():
+        assert text_width(clean(text)) == cells, text
+    widths([2, 2, 4, 1])  # an older terminal
+    assert text_width("कि") == 2 and text_width("क्य") == 2 and text_width("👍🏽") == 4 and text_width("❤️") == 1
+    assert "".join(ch for ch, _ in screen.letters("क्षत्रिय")) == "क्षत्रिय"
+
+
+def test_a_long_title_in_any_script_is_cut_between_letters(widths):
+    for text in ("ज़िंदगी" * 9, "வாழ்க்கை" * 9, "👨‍👩‍👧" * 9):
+        for w in range(2, 30):
+            assert text_width(fit(text, w)) <= w
+            assert "".join(wrap(text, w)) == text and all(text_width(line) <= w for line in wrap(text, w))
+
+
+def test_asking_how_wide_letters_are():
+    assert pictures.widths(b"\x1b[1;1R\x1b[1;3R\x1b[1;2R\x1b[1;2R\x1b[1;3R\x1b[1;3R\x1b[?62c") == [1, 1, 2, 2] and pictures.widths(b"") == []
+
+
+def test_block_letters():
+    assert all(len(rows) == 8 and len(set(map(len, rows))) == 1 for rows in map(letters.glyph, letters.GLYPHS))
+    assert letters.can("Señor, wíth “quotes”… e\u0301") and not letters.can("तुम") and not letters.can("Éa")
+    assert letters.width("il") == 4
+
+
+def test_the_line_being_sung_is_built_of_blocks_elsewhere(app):
+    play(app)
+    app.view, app.lyrics = "lyrics", [(0, "before"), (29, "sing this one"), (90, "after")]
+    assert "sing this one" not in View(app).draw(140, 42).text()
+    app.key("k")
+    assert "sing this one" in View(app).draw(140, 42).text()
+    app.key("k")
+    app.lyrics[1] = (29, "तुम ही हो")
+    assert "तुम ही हो" in View(app).draw(140, 42).text()
+
+
+def test_covering_half_a_wide_letter_leaves_no_half():
+    c = Canvas(8, 1)
+    c.put(0, 0, "日本語字")
+    c.put(3, 0, "xy")
+    assert c.text() == "日 xy 字"
+    c.clear(1, 0, 6, 1)
+    assert c.text() == "" and len(c.cells) == 8
+
+
+INDIAN = ("ज़िंदगी की परीक्षा, है ok", "வாழ்க்கை ஒரு பாடல் சோதனை", "తెలుగు పాట", "ಕನ್ನಡ ಹಾಡು", "മലയാളം ഗാനം", "বাংলা গান", "ਪੰਜਾਬੀ ਗੀਤ", "ગુજરાતી ગીત", "ଓଡ଼ିଆ ଗୀତ", "සිංහල ගීතය")
+
+
+def test_words_of_indian_scripts_are_drawn_whole_where_the_terminal_can(widths):
+    widths([1, 1, 2, 2], words=True)
+    for text in INDIAN:
+        parts = screen.letters(text)
+        assert "".join(piece for piece, _ in parts) == text
+        assert all(1 <= w <= 7 and text_width(piece) == w for piece, w in parts)
+    c = Canvas(20, 3)
+    c.put(0, 0, "की ok", (1, 1, 1))
+    c.put_big(0, 1, "की", (1, 1, 1))
+    sent = encode(None, c)
+    n = text_width("की")
+    assert f"\x1b]66;w={text_width('की ')};की \x07" in sent and f"\x1b]66;s=2:w={n};की\x07" in sent

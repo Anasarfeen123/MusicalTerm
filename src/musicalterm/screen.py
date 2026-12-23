@@ -1,6 +1,7 @@
 """Drawing in the terminal: a grid of coloured cells, sent as the smallest change from the last frame."""
 
 import contextlib
+import math
 import os
 import re
 import select
@@ -8,6 +9,7 @@ import signal
 import sys
 import time
 import unicodedata
+from functools import lru_cache
 
 from . import pictures
 
@@ -15,21 +17,137 @@ BLANK = (" ", None, None, 0)
 BOLD, ITALIC, BIG = 1, 2, 4  # BIG: twice as wide and high, over a block of cells
 
 
-def char_width(ch):
-    if ch < "\u0300":
-        return 1
-    if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
-        return 0
-    return 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+# How this terminal counts cells, which it is asked when the app starts. Newer ones, such as Kitty, give everything that is read
+# as one letter one place. Older ones count code points, and differ on vowel signs.
+MODERN = {"joins": True, "sign": 0, "emoji": True, "heart": 2, "words": False}
+counts = dict(MODERN)
+_VIRAMA = "\u094d\u09cd\u0acd\u0b4d\u0c4d\u0d4d"  # joins two consonants, in the scripts where Unicode says it does
+
+
+# Letters of these scripts are too wide for one cell, and Kitty shrinks them to fit. It can also be given a whole word and the cells
+# to draw it in ("words"). Here is how wide each letter is, in tenths of a cell, measured in the Noto fonts: a row for each block of
+# 128 characters from U+0900, then how much of a letter's width is left, in tenths, when it is joined to the one before it.
+_WIDTHS = [
+    ("0003ddh889dec9999hhhhde9abbccdc8a99cab9a999dacaa77bdd9bab90408444000000004444054f0000000de9c99daec006a999999999975ddhhdd9ca9c89a", 3),
+    ("90770fj9bcdea00ce00cfdbbac9aedh99c9acb9aa0ceacaaa0c000baa900094440000006600aa090000000040000c90aec0000aaaaaaaaaaaaaaaab4a8b59700", 2),
+    ("00070cgeebb00009c00bcaacdabbaa9ababa9aaab0aaaaaca0bb09a0aa0000444000000000000000000000000aca90a00000009999999999009bp05000000000", 0),
+    ("00040fjbbafecf0ffj0jj9cba8bcecc8989eaa8a9099cdaa70bc0abacb0008444000000004044000f000000000000000fc000099999999996e0000000e000000", 1),
+    ("00580cfdddeda00bf00cfdccccccdcccdcccccdcc0cfcecdc0ed0ccccc00073050000009900cc000000000030000cc0eea00009999999999bc48b89b00000000", 2),
+    ("000f0jmjciq000ddh0ggye000hc0h0kc000re000dld000egbehiehkmlr0000b4048000fcj0qnx000j000000i00000000000000beiggihdjjffgglzhmxik00000", 10),
+    ("05850ddbhdiof0ccc0ccc9daicddclgdaccedcccc0ccccilaecbec9cch000a0006b7b0000000000000000000dcc00a00tk0000bbd9bccadc0000000ha58caaac", 1),
+    ("9095heechkrkc0ddd0dddaebhddedngebddeadddc0ddddjmbfdc0dadcd00077076c2800730cj00000000073000000ae0qc0000bbbbbbbbbb09d5000000000000", 1),
+    ("00647hjcm9ibd0ffo09ficbbgdbgbjh78hhgca8cccbef88d98b98bdege80096220000097i0fdj06e00007e9ahdcajoehbf00007aae9dh9bdfbf9adekqehd9ecc", 2),
+    ("00850cihhdccklsjreeoffn000hfffeheeepnkgeefekhgdafg0ceefgeffc0e00efefgde000000006550000007bblggj90000005ekpdaf7ck00f9u00000000000", 0),
+]
+
+
+def _script(ch):
+    """Devanagari is 0, then Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam and Sinhala."""
+    return (ord(ch[0]) - 0x900) // 0x80 if "\u0900" <= ch[0] <= "\u0dff" else None
+
+
+def _size(ch):
+    """The width of a letter with its marks, in cells."""
+    total, joined = 0, False
+    for c in ch:
+        if "\u0900" <= c <= "\u0dff":
+            table, left = _WIDTHS[_script(c)]
+            total += int(table[ord(c) & 127], 36) * (left / 10 if joined else 1)
+            joined = unicodedata.combining(c) == 9  # a virama
+    return total / 10 * (1.15 if _script(ch) == 8 else 1)  # Malayalam fonts differ the most
+
+
+def _cut(word):
+    """A word as pieces of at most 7 cells, which is all that Kitty takes, cut where the pieces fill their cells best."""
+    sizes = [_size(ch) for ch in word]
+    best = [(0, 0, 0)]  # for each length: (cells left empty, pieces, where the last piece starts)
+    for end in range(1, len(word) + 1):
+        options = []
+        for start in range(end - 1, -1, -1):
+            size = sum(sizes[start:end])
+            if size > 6.6 and start < end - 1:
+                break
+            empty, pieces, _ = best[start]
+            room = 0 if end == len(word) else math.ceil(size + 0.1) - size  # room after the word does no harm
+            options.append((empty + room + 0.1 * pieces, pieces + 1, start))
+        best.append(min(options))
+    out, end = [], len(word)
+    while end:
+        start = best[end][2]
+        out.append(("".join(word[start:end]), sum(sizes[start:end])))
+        end = start
+    return out[::-1]
+
+
+def _words(parts):
+    """Join the letters of the scripts above into words. A word takes the comma and the space after it along."""
+    out, i = [], 0
+    while i < len(parts):
+        end = i
+        while end < len(parts) and _script(parts[end][0]) is not None:
+            end += 1
+        if end == i:
+            out.append(parts[i])
+            i += 1
+            continue
+        *pieces, (last, size) = _cut([ch for ch, _ in parts[i:end]])
+        out += [(piece, min(7, math.ceil(wide + 0.1))) for piece, wide in pieces]
+        while end < len(parts) and parts[end][0] in " ,.!?:;'’)" and size <= 6.3:
+            last, size, end = last + parts[end][0], size + 0.5, end + 1
+            if last[-1] == " ":
+                break
+        out.append((last, min(7, math.ceil(size + 0.1))))
+        i = end
+    return out
+
+
+@lru_cache(8192)
+def letters(text):
+    """The text as (letter with its marks, cells it takes). Where the terminal takes words, a word can be one "letter"."""
+    if text.isascii():
+        return tuple((ch, 1) for ch in text)
+    out = []
+    for ch in text:
+        kind = unicodedata.category(ch)
+        last, w = out[-1] if out else ("", 0)
+        if not last:
+            pass
+        elif kind in ("Mn", "Me") or ch in "\u200c\u200d":
+            out[-1] = last + ch, counts["heart"] if ch == "\ufe0f" and w == 1 else w
+            continue
+        elif kind == "Mc" or ch in "\u0e33\u0eb3":  # a vowel sign with a width of its own
+            out[-1] = last + ch, w + counts["sign"]
+            continue
+        elif counts["joins"] and kind == "Lo" and last.rstrip("\u200d")[-1] in _VIRAMA:
+            out[-1] = last + ch, w
+            continue
+        elif counts["emoji"] and ("\U0001f3fb" <= ch <= "\U0001f3ff" or last[-1] == "\u200d" and ch >= "\u2190"):
+            out[-1] = last + ch, 2
+            continue
+        elif "\U0001f1e6" <= ch <= "\U0001f1ff" and len(last) == 1 and "\U0001f1e6" <= last <= "\U0001f1ff":
+            out[-1] = last + ch, 2  # two of these make a flag
+            continue
+        if kind != "Cf":
+            out.append((ch, 2 if unicodedata.east_asian_width(ch) in "WF" else 1))
+    return tuple(_words(out) if counts["words"] else out)
+
+
+def learn(widths, words=False):
+    """Take the terminal's answers to pictures.SAMPLES."""
+    counts.update(MODERN, words=words)
+    if len(widths) == 4:
+        conjunct, sign, thumb, heart = widths
+        counts.update(joins=conjunct == 1, sign=max(0, min(1, sign - 1)), emoji=thumb == 2, heart=2 if heart == 2 else 1)
+    letters.cache_clear()
 
 
 def text_width(text):
-    return sum(map(char_width, text))
+    return sum(w for _, w in letters(text))
 
 
 def clean(text):
     """One line without control characters, so a song title can't send commands to the terminal."""
-    return " ".join("".join(c if c.isprintable() else " " for c in str(text or "")).split())
+    return " ".join("".join(c if c.isprintable() or c in "\u200c\u200d" else " " for c in str(text or "")).split())
 
 
 def fit(text, width):
@@ -39,8 +157,8 @@ def fit(text, width):
     if width <= 0:
         return ""
     out, used = [], 0
-    for ch in text:
-        used += char_width(ch)
+    for ch, w in letters(text):
+        used += w
         if used > width - 1:
             break
         out.append(ch)
@@ -86,26 +204,40 @@ class Canvas:
         if not 0 <= y < self.h:
             return x
         row = y * self.w
-        for ch in text:
-            n = char_width(ch)
-            if n == 0:  # an accent or vowel sign belongs to the letter before it
-                k = row + x - 1
-                if 0 < x <= self.w and unicodedata.category(ch) in ("Mn", "Me"):
-                    k -= self.cells[k][0] == "" and x > 1
-                    self.cells[k] = (self.cells[k][0] + ch, *self.cells[k][1:])
-                continue
+        if text:
+            self.split(x, y)
+        for ch, n in letters(text):
             if x + n > right:
                 break
             if x >= 0:
                 self.cells[row + x] = (ch, fg, bg, style)
-                if n == 2:
-                    self.cells[row + x + 1] = ("", fg, bg, style)
+                for k in range(1, n):
+                    self.cells[row + x + k] = ("", fg, bg, style)
             x += n
+        self.mend(x, y)
         return x
+
+    def split(self, x, y):
+        """Something will be written from here on. If that is the second half of a wide letter, its first half goes too."""
+        start = x
+        if 0 < x < self.w and self.cells[y * self.w + x][0] == "":
+            at = y * self.w + x - 1
+            while x > 1 and self.cells[at][0] == "":
+                at, x = at - 1, x - 1
+            _, fg, bg, style = self.cells[at]
+            if not style & BIG:
+                for k in range(at, y * self.w + start):
+                    self.cells[k] = (" ", fg, bg, style)
+
+    def mend(self, x, y):
+        """Something was written up to here. The second half of a letter that lost its first becomes a space."""
+        while 0 < x < self.w and self.cells[y * self.w + x][0] == "" and not self.cells[y * self.w + x][3] & BIG:
+            self.cells[y * self.w + x] = (" ", *self.cells[y * self.w + x][1:])
+            x += 1
 
     def put_big(self, x, y, ch, fg=None, bg=None, style=0):
         """Write one letter at twice the size. The first cell holds it, and the rest of its block is marked as taken."""
-        w = char_width(ch) * 2
+        w = text_width(ch) * 2
         if w and 0 <= x <= self.w - w and 0 <= y < self.h - 1:
             for r in (0, 1):
                 for c in range(w):
@@ -129,8 +261,10 @@ class Canvas:
 
     def clear(self, x, y, w, h):
         for r in range(max(0, y), min(self.h, y + h)):
+            self.split(x, r)
             for c in range(max(0, x), min(self.w, x + w)):
                 self.cells[r * self.w + c] = BLANK
+            self.mend(x + w, r)
 
     def text(self):
         return "\n".join("".join(c[0] for c in self.cells[r * self.w:(r + 1) * self.w]).rstrip() for r in range(self.h))
@@ -171,12 +305,20 @@ def encode(old, new, truecolor=True):
             if cell[1:] != look:
                 out.append(_sgr(cell, truecolor))
                 look = cell[1:]
-            if cell[3] & BIG:
-                out.append(f"\x1b]66;s=2;{cell[0]}\x07")
+            word = ""
+            if counts["words"] and _script(cell[0]) is not None:
+                n = 1
+                while x + n < new.w and new.cells[row + x + n][0] == "":
+                    n += 1
+                word = f"w={n // 2 if cell[3] & BIG else n}"
+            if cell[3] & BIG or word:
+                size = "s=2" if cell[3] & BIG else ""
+                out.append(f"\x1b]66;{':'.join(filter(None, (size, word)))};{cell[0]}\x07")
                 at = None  # say where to go next, whatever the terminal did with the cursor
             else:
                 out.append(cell[0])
-                at = x + text_width(cell[0])
+                # After anything but plain letters, say where to go next: terminals disagree about widths.
+                at = x + 1 if cell[0] < "\u0300" and len(cell[0]) == 1 else None
     if out and look is not None:
         out.append("\x1b[0m")
     return "".join(out)
@@ -282,6 +424,7 @@ class Terminal:
                 reply += os.read(self.fd, 4096)
         self.pictures, self.cell = pictures.method(reply)
         self.big = pictures.big_letters(reply)
+        learn(pictures.widths(reply), self.big)
         self.pending = pictures.leftover(reply)
 
     def __exit__(self, *_):

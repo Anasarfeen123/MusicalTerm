@@ -3,8 +3,9 @@
 import math
 import time
 
-from . import art, lyrics, pictures, stage
-from .screen import BOLD, ITALIC, Canvas, char_width, fit, mix, text_width
+from . import art, letters, lyrics, pictures, stage
+from .screen import BOLD, ITALIC, Canvas, fit, mix, text_width
+from .screen import letters as split
 from .themes import Palette, rainbow
 
 # The name in pixels. Two rows of pixels make one row of text.
@@ -28,8 +29,8 @@ KEYS = [
     ("Space", "play or pause"), ("N  B", "next, previous"), ("←  →", "back, forward 10 s"), ("↑  ↓", "volume, or move in the queue"),
     ("O", "open a song, playlist or search"), ("Tab", "player or queue"), ("Enter", "play the chosen song"), ("/", "filter the queue"),
     ("Y", "play the chosen song next"), ("X  U", "remove a song, put it back"), ("[  ]", "move a song up or down"), ("W", "save the queue as a playlist"),
-    ("F", "favourite"), ("A", "only favourites"), ("S", "shuffle"), ("L", "repeat all, one or off"),
-    ("V", "album, dancer or lyrics"), ("T", "change theme"), ("E", "equaliser"), ("I", "real picture or blocks"), ("Z", "party mode"), ("G", "even volume between songs"), ("M", "mute"), ("Q", "quit"),
+    ("F", "favourite"), ("A", "only favourites"), ("S", "shuffle"), ("L", "repeat all, one or off"), ("R", "radio: similar songs follow"),
+    ("V", "album, dancer or lyrics"), ("K", "large lyrics"), (",  .", "lyrics later, sooner"), ("T", "change theme"), ("E", "equaliser"), ("I", "real picture or blocks"), ("Z", "party mode"), ("G", "even volume between songs"), ("M", "mute"), ("Q", "quit"),
 ]
 
 
@@ -40,15 +41,17 @@ def clock(seconds):
     return f"{m // 60}:{m % 60:02}:{s:02}" if m >= 60 else f"{m:02}:{s:02}"
 
 
-def wrap(text, width):
+def wrap(text, width, text_width=text_width):
     lines, line = [], ""
     for word in text.split():
         while text_width(word) > width:  # languages without spaces, and very long words
             room = width - (text_width(line) + 1 if line else 0)
             cut, used = 0, 0
-            while cut < len(word) and used + char_width(word[cut]) <= room:
-                used += char_width(word[cut])
-                cut += 1
+            for ch, _ in split(word):
+                used += text_width(ch)
+                if used > room and (cut or line):  # one letter always goes on an empty line, however narrow
+                    break
+                cut += len(ch)
             lines.append(f"{line} {word[:cut]}".strip())
             line, word = "", word[cut:]
         if line and text_width(line) + 1 + text_width(word) > width:
@@ -96,7 +99,7 @@ class View:
         app, c = self.app, Canvas(w, h)
         app.zones = []
         self.now = time.time()
-        self.big = self.can_big and not (app.prompt or app.naming or app.help)  # a box may not cover half a letter
+        self.big = self.can_big and app.large and not (app.prompt or app.naming or app.help)  # a box may not cover half a letter
         self.p = Palette(app.theme, app.tint)
         if w < MIN_W or h < MIN_H:
             c.center(0, h // 2 - 1, w, "MusicalTerm needs more room", self.p.accent, BOLD)
@@ -181,7 +184,7 @@ class View:
         else:
             keys = [("Space", "pause" if app.track and not app.paused else "play", " "), ("N", "next", "n"), ("O", "open", "o"), ("Tab", "queue", "tab"), ("?", "keys", "?"),
                     ("V", "view", "v"), ("T", "theme", "t"), ("Q", "quit", "q"), ("S", "shuffle", "s"), ("L", "repeat", "l"), ("↑↓", "volume", None),
-                    ("←→", "seek", None), ("Z", "party", "z"), ("B", "back", "b")]
+                    ("←→", "seek", None), ("R", "radio", "r"), ("Z", "party", "z"), ("B", "back", "b")]
         fits, used = [], -3
         for item in keys:
             size = text_width(item[0]) + len(item[1]) + 4
@@ -224,7 +227,7 @@ class View:
         at = c.put(left, y + 4, state, look, style=BOLD) + 3
         for on, label, colour, key in ((app.queue.shuffle, "⇄ SHUFFLE", p.cyan, "s"),
                                        (app.loop != "off", "↺ REPEAT ONE" if app.loop == "one" else "↺ REPEAT", p.magenta, "l"),
-                                       (app.muted, "✕ MUTED" if app.muted else "", p.status, "m"), (app.party, "★ PARTY" if app.party else "", p.gold, "z")):
+                                       (app.muted, "✕ MUTED" if app.muted else "", p.status, "m"), (app.radio, "◉ RADIO" if app.radio else "", p.green, "r"), (app.party, "★ PARTY" if app.party else "", p.gold, "z")):
             if label and at + len(label) <= end:
                 app.zones.append((at, y + 4, len(label), 1, ("click",), lambda *_, key=key: app.command(key)))
                 lit = app.hovering(at, y + 4, len(label))
@@ -247,7 +250,7 @@ class View:
                 c.put(at, row, "› " + fit(app.queue.tracks[after].title, end - at - 2), p.white)
             row -= 1
         if row - 1 > y + 7 and app.view != "lyrics" and app.lyrics:
-            i = lyrics.current(app.lyrics, app.position())
+            i = lyrics.current(app.lyrics, app.sung())
             text = app.lyrics[i][1] if i >= 0 else ""
             if self.big and row - (y + 6) >= 14:  # always the same height, so the bars don't jump
                 parts = wrap(text, inner // 2)
@@ -351,9 +354,20 @@ class View:
     def large(self, c, x, y, w, text, colour, bg=lambda at: None):
         """One centred line at twice the size. `colour` gives the colour of each letter."""
         at = x + (w - text_width(text) * 2) // 2
-        for n, ch in enumerate(text):
+        for n, (ch, wide) in enumerate(split(text)):
             c.put_big(at, y, ch, colour(n), bg(at), BOLD)
-            at += char_width(ch) * 2
+            at += wide * 2
+
+    def built(self, c, x, y, w, text, colour, bg):
+        """The same with letters made of blocks. `bg` takes a column and a row."""
+        at = x + (w - letters.width(text) + 1) // 2
+        for n, (ch, _) in enumerate(split(text)):
+            rows = letters.glyph(ch)
+            for r in range(letters.HEIGHT):
+                for i, (top, low) in enumerate(zip(rows[r * 2], rows[r * 2 + 1])):
+                    if top + low != "..":
+                        c.put(at + i, y + r, "█" if top == low else "▀" if top == "#" else "▄", colour(n), bg(at + i, r))
+            at += len(rows[0]) + 1
 
     def blit(self, c, x, y, w, px):
         """Draw rows of pixels, two to a cell. None leaves the cell as it is."""
@@ -408,25 +422,31 @@ class View:
 
         def line(r, text, colour, style=0):
             at = x + (w - text_width(text)) // 2
-            for n, ch in enumerate(text):
+            for n, (ch, wide) in enumerate(split(text)):
                 write(at, r, ch, colour(n) if callable(colour) else colour, style)
-                at += char_width(ch)
+                at += wide
         if not app.lyrics:
             text = {"looking": f"{SPIN[app.ticks // 2 % 4]} looking for the words", "none": "No lyrics for this one"}.get(app.lyrics_state, "") if app.track else ""
             line(h // 2, fit(text, w), p.dim)
             return
-        timed, position = app.lyrics[0][0] is not None, app.position()
+        timed, position = app.lyrics[0][0] is not None, app.sung()
         now = lyrics.current(app.lyrics, position)
         rows = []  # (line number, text, letters of the line before this row)
+        tall = 2 if self.big else letters.HEIGHT
         for i, (_, text) in enumerate(app.lyrics):
             before = 0
-            large = wrap(text, (w - 4) // 2) if self.big and timed and i == now else []
-            large = large if len(large) * 2 <= min(8, h // 2) else []
+            large = []
+            if timed and i == now and app.large:
+                if self.big:
+                    large = wrap(text, (w - 4) // 2)
+                elif letters.can(text):
+                    large = wrap(text, w - 3, letters.width)
+                large = large if len(large) * tall <= max(min(8, h // 2), h * 0.6 if tall > 2 else 0) else []
             for part in large or wrap(text, w - 6) or [""]:
                 rows.append((i, part, before))
                 if large:
-                    rows.append((i, None, 0))  # the lower half
-                before += len(part)
+                    rows += [(i, None, 0)] * (tall - 1)  # its lower rows
+                before += len(split(part))
             rows.append((None, "", 0))
         if timed:
             mine = [r for r, row in enumerate(rows) if row[0] == max(0, now)]
@@ -457,20 +477,24 @@ class View:
                 if not text:
                     dots(r, done)
                     continue
-                sung = done * sum(len(row[1] or "") for row in rows if row[0] == i) - before
+                sung = done * sum(len(split(row[1] or "")) for row in rows if row[0] == i) - before
 
                 def colour(n):
                     lit = rainbow(n / 30 + self.now * 0.1) if app.party else bright
                     return mix((232, 232, 236), lit, sung - n)
                 if first + r + 1 < len(rows) and rows[first + r + 1][1] is None:
-                    if r + 1 < h:
+                    if r + tall > h:
+                        pass
+                    elif not self.big:
+                        self.built(c, x, y + r, w, text, colour, lambda at, k, r=r: haze[(r + k) * w + at - x] if haze else None)
+                    else:
                         self.large(c, x, y + r, w, text, colour, lambda at, r=r: haze[r * w + at - x] if haze else None)
                 else:
                     line(r, text, colour, BOLD)
                 continue
             shade = mix((205, 205, 212) if not timed or i > now else (140, 140, 148), (75, 75, 82), far ** 1.5)
             if timed:
-                app.zones.append((x, y + r, w, 1, ("click",), lambda *_, i=i: app.goto(app.lyrics[i][0])))
+                app.zones.append((x, y + r, w, 1, ("click",), lambda *_, i=i: app.goto(max(0, app.lyrics[i][0] + app.position() - app.sung()))))
                 if app.hovering(x, y + r, w):
                     shade = (255, 255, 255)
             line(r, text or ("♪" if timed else ""), shade)

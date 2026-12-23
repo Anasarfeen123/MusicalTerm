@@ -5,8 +5,10 @@ import io
 import os
 import re
 
-# kitty graphics?  size of a cell?  does a letter of double size move the cursor by two?  what are you?
-QUERY = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\r\x1b[6n\x1b]66;s=2; \x07\x1b[6n\x1b[c"
+SAMPLES = ("क्य", "कि", "👍🏽", "❤️")  # two joined consonants, a vowel sign, a coloured hand, a red heart
+# kitty graphics?  size of a cell?  does a letter of double size move the cursor by two?  how wide are the samples?  what are you?
+QUERY = ("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[8m\r\x1b[6n\x1b]66;s=2; \x07\x1b[6n"
+         + "".join(f"\r{sample}\x1b[6n" for sample in SAMPLES) + "\x1b[0m\x1b[c")
 _DONE = re.compile(rb"\x1b\[\?([\d;]*)c")
 
 
@@ -29,10 +31,19 @@ def method(reply, env=os.environ):
     return kind, cell
 
 
+def _columns(reply):
+    return [int(c) for c in re.findall(rb"\x1b\[\d+;(\d+)R", reply)]
+
+
 def big_letters(reply):
     """Whether the terminal can draw letters at twice the size. Kitty can, since version 0.40."""
-    columns = [int(c) for c in re.findall(rb"\x1b\[\d+;(\d+)R", reply)]
-    return len(columns) == 2 and columns[1] - columns[0] == 2
+    columns = _columns(reply)
+    return len(columns) >= 2 and columns[1] - columns[0] == 2
+
+
+def widths(reply):
+    """The cells each of the samples took, or nothing if the terminal didn't say."""
+    return [c - 1 for c in _columns(reply)[2:]]
 
 
 def leftover(reply):

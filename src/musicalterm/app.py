@@ -2,6 +2,7 @@
 
 import queue
 import random
+import re
 import threading
 import time
 
@@ -97,6 +98,10 @@ class Queue:
         self.move(at, to)
         return to
 
+    def left(self):
+        """How many songs are still to come."""
+        return len(self.upcoming) if self.shuffle else len(self.tracks) - 1 - self.current
+
     def set_shuffle(self, on):
         self.shuffle = on
         self.deal()
@@ -119,6 +124,9 @@ class App:
         self.favourites = {t.url: t for t in store.tracks("favourites")}
         self.saved = store.tracks("queue")
         self.even = store.get("even", True)
+        self.radio, self.tuning, self.rest = store.get("radio", False), False, 0
+        self.large = store.get("large", True)  # the line being sung
+        self.timing = {url: s for url, s in store.get("timing", {}).items() if isinstance(s, (int, float))}
         self.playlists = {name: found for name in store.get("playlists", {}) if (found := store.playlist(name))}
         self.recent = [s for s in store.get("recent", []) if isinstance(s, str)][:8]
 
@@ -331,6 +339,54 @@ class App:
         if 0 <= self.cursor < len(self.queue.tracks) and 0 <= to < len(self.queue.tracks):
             self.queue.move(self.cursor, to)
             self.cursor = to
+
+    # ── Radio ────────────────────────────────────────────────────────────────
+
+    def tune(self):
+        """Radio: before the queue runs out, add songs like the current one."""
+        if not self.radio or self.tuning or not self.track or self.loop == "one" or self.queue.left() > 1 or time.time() < self.rest:
+            return
+        self.tuning, into, seed = True, self.queue, self.track
+
+        def words(text):
+            return set(re.findall(r"[^\W_]+", text.lower()))
+
+        def same(old, new):
+            """Whether two entries are one song, such as "Song" by Singer and "Singer - Song (Live 1999)"."""
+            title, artist = lyrics.guess(old.title, old.artist)
+            title, rest = words(title), words(f"{new.title} {new.artist}")
+            return bool(title) and title <= rest and (len(title) > 2 or bool(words(artist) & rest) or title == words(lyrics.guess(new.title, "")[0]))
+
+        def then(tracks, error):
+            self.tuning = False
+            if not self.radio or self.queue is not into:
+                return
+            fresh = []
+            for track in tracks or []:
+                if not any(old.url == track.url or same(old, track) for old in into.tracks[-200:] + fresh):
+                    fresh.append(track)
+            if fresh:
+                into.insert(len(into.tracks), fresh[:10])
+                self.say(f"Radio added {len(fresh[:10])} songs like “{seed.title}”", 4)
+            else:
+                self.rest = time.time() + 60
+                self.say(f"Radio: {error}" if error else "Radio found nothing new for this song", 6)
+        self.work(lambda: self.sources.similar(seed), then)
+
+    # ── Lyrics ───────────────────────────────────────────────────────────────
+
+    def sung(self):
+        """The position in the lyrics: where the song is, moved by the listener's own correction."""
+        return self.position() + (self.timing.get(self.track.url, 0) if self.track else 0)
+
+    def shift_lyrics(self, by):
+        if not self.track or not self.lyrics or self.lyrics[0][0] is None:
+            self.say("There are no timed lyrics to move")
+            return
+        shift = round(self.timing.pop(self.track.url, 0) + by, 2)
+        if shift:
+            self.timing[self.track.url] = shift
+        self.say(f"Lyrics {abs(shift):g} s {'sooner' if shift > 0 else 'later'} for this song" if shift else "Lyrics as they were made")
 
     def halt(self):
         """Nothing left to play."""
@@ -780,6 +836,18 @@ class App:
         elif key == "l":
             self.loop = LOOPS[(LOOPS.index(self.loop) + 1) % 3]
             self.say({"all": "Repeating the whole queue", "one": "Repeating this song", "off": "Stopping after the last song"}[self.loop])
+        elif key == "r":
+            self.radio, self.rest = not self.radio, 0
+            if self.radio and self.loop == "one":
+                self.loop = "all"
+            self.say("Radio on: similar songs follow when the queue runs out" if self.radio else "Radio off")
+        elif key == ",":
+            self.shift_lyrics(-0.25)
+        elif key == ".":
+            self.shift_lyrics(0.25)
+        elif key == "k":
+            self.large = not self.large
+            self.say("The line being sung is large" if self.large else "All lyrics are the same size")
         elif key == "v":
             self.view = VIEWS[(VIEWS.index(self.view) + 1) % 3]
         elif key == "t":
@@ -854,12 +922,14 @@ class App:
             self.beat = max(self.beat, min(1.0, 0.4 + jump * 3))
             self.last_beat, self.step = self.ticks, self.step + 1
         if self.ticks % 20 == 0 and playing:
+            self.tune()
             self.fetch_ahead()
         if self.ticks % 5 == 0 and playing:
             self.line_up()
 
     def save(self):
-        self.store.save(volume=self.volume, theme=self.theme, view=self.view, loop=self.loop, bars=self.bars_on, pictures=self.real_pictures, even=self.even, shuffle=self.queue.shuffle,
+        self.store.save(volume=self.volume, theme=self.theme, view=self.view, loop=self.loop, bars=self.bars_on, pictures=self.real_pictures, even=self.even, radio=self.radio, large=self.large,
+                        timing=dict(list(self.timing.items())[-500:]), shuffle=self.queue.shuffle,
                         recent=self.recent, favourites=[t.save() for t in self.favourites.values()],
                         playlists={name: [t.save() for t in tracks] for name, tracks in self.playlists.items()},
                         queue=[t.save() for t in self.queue.tracks or self.saved],
